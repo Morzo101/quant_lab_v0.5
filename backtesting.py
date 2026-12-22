@@ -12,50 +12,119 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
-def get_close(data, ticker):
-    """Extrae Close de Yahoo Finance, incluso con columnas MultiIndex."""
-
-    if isinstance(data.columns, pd.MultiIndex):
-        for level in range(data.columns.nlevels):
-            if "Close" in data.columns.get_level_values(level):
-                close = data.xs(
-                    "Close",
-                    axis=1,
-                    level=level
-                )
-
-                if isinstance(close, pd.DataFrame):
-                    if ticker in close.columns:
-                        close = close[ticker]
-                    else:
-                        close = close.iloc[:, 0]
-
-                return close
-
-        raise ValueError("No se encontró la columna Close.")
-
-    if "Close" in data.columns:
-        return data["Close"]
-
-    raise ValueError("No se encontraron precios de cierre.")
-
+# ============================================================
+# 1. DESCARGA Y LIMPIEZA DE DATOS
+# ============================================================
 
 def clean_series(series):
     """Limpia una serie temporal descargada."""
 
-    series = series.dropna().copy()
+    series = pd.to_numeric(series, errors="coerce").dropna().copy()
 
     index = pd.DatetimeIndex(pd.to_datetime(series.index))
 
     if index.tz is not None:
-        index = index.tz_convert(None)
+        index = index.tz_localize(None)
 
     series.index = index
 
-    return series.sort_index()
+    return series[~series.index.duplicated(keep="last")].sort_index()
 
 
-def download_data(max_years, manual_fx=None):
+def get_close(data, ticker):
+    """Extrae Close de Yahoo Finance con o sin columnas MultiIndex."""
+
+    if isinstance(data.columns, pd.MultiIndex):
+
+        for level in range(data.columns.nlevels):
+
+            if "Close" in data.columns.get_level_values(level):
+
+                close = data.xs(
+                    "Close",
+                    axis=1,
+                    level=level,
+                    drop_level=True
+                )
+
+                if isinstance(close, pd.Series):
+                    return clean_series(close)
+
+                close.columns = [str(c) for c in close.columns]
+
+                if ticker in close.columns:
+                    return clean_series(close[ticker])
+
+                if len(close.columns) == 1:
+                    return clean_series(close.iloc[:, 0])
+
+                raise ValueError(
+                    f"No se encontró la columna de {ticker}."
+                )
+
+        raise ValueError("No se encontró la columna Close.")
+
+    if "Close" in data.columns:
+        return clean_series(data["Close"])
+
+    raise ValueError("No se encontraron precios de cierre.")
+
+
+def download_single_ticker(ticker, start):
+    """Descarga individualmente un ticker para evitar problemas MultiIndex."""
+
+    logging.info("Descargando %s...", ticker)
+
+    try:
+        data = yf.download(
+            ticker,
+            start=start,
+            auto_adjust=True,
+            progress=False,
+            threads=False
+        )
+
+        if not data.empty:
+            prices = get_close(data, ticker)
+
+            if not prices.empty:
+                return prices
+
+    except Exception as exc:
+        logging.warning(
+            "Primer intento fallido para %s: %s",
+            ticker,
+            exc
+        )
+
+    # Segundo intento usando Ticker.history().
+    try:
+        logging.info("Segundo intento para %s...", ticker)
+
+        data = yf.Ticker(ticker).history(
+            start=start,
+            auto_adjust=True
+        )
+
+        if not data.empty:
+            prices = get_close(data, ticker)
+
+            if not prices.empty:
+                return prices
+
+    except Exception as exc:
+        logging.error(
+            "Segundo intento fallido para %s: %s",
+            ticker,
+            exc
+        )
+
+    raise RuntimeError(
+        f"No se pudieron descargar datos de {ticker}."
+    )
+
+
+def download_data(tickers, max_years, manual_fx=None):
 
     start = (
         pd.Timestamp.today().normalize()
@@ -63,76 +132,112 @@ def download_data(max_years, manual_fx=None):
         - pd.Timedelta(days=15)
     )
 
-    logging.info("Descargando precios históricos de AAPL...")
+    downloaded = {}
 
-    stock_data = yf.download(
-        "AAPL",
-        start=start,
-        auto_adjust=True,
-        progress=False
+    # Descargar cada empresa individualmente.
+    # Así un error en un ticker no interrumpe los demás.
+
+    for ticker in tickers:
+
+        try:
+            downloaded[ticker] = download_single_ticker(
+                ticker,
+                start
+            )
+
+        except Exception as exc:
+            logging.error("%s: %s", ticker, exc)
+
+    if not downloaded:
+        raise RuntimeError(
+            "No se ha podido descargar ningún activo."
+        )
+
+    prices = pd.concat(
+        downloaded,
+        axis=1
     )
 
-    if stock_data.empty:
-        raise RuntimeError("No se pudieron descargar datos de AAPL.")
+    prices.columns = list(downloaded.keys())
 
-    prices = clean_series(
-        get_close(stock_data, "AAPL")
+    prices = prices.sort_index()
+
+    logging.info(
+        "Activos descargados correctamente: %s",
+        ", ".join(prices.columns)
     )
 
-    if manual_fx is not None:
+    # Descargar EUR/USD.
+    if manual_fx is None:
+
+        logging.info("Descargando histórico EUR/USD...")
+
+        try:
+            fx_data = yf.download(
+                "EURUSD=X",
+                start=start,
+                auto_adjust=True,
+                progress=False
+            )
+
+            if fx_data.empty:
+                raise RuntimeError("Yahoo Finance no devolvió EUR/USD.")
+
+            fx = get_close(fx_data, "EURUSD=X")
+
+        except Exception as exc:
+            raise RuntimeError(
+                "No se pudo descargar EUR/USD. "
+                "Puedes utilizar --eurusd con un cambio manual. "
+                f"Error original: {exc}"
+            )
+
+    else:
+
         fx = pd.Series(
-            manual_fx,
+            float(manual_fx),
             index=prices.index,
             dtype=float
         )
 
-    else:
-        logging.info("Descargando histórico EUR/USD...")
+    if (fx <= 0).any() or fx.isna().all():
+        raise RuntimeError("Los datos EUR/USD no son válidos.")
 
-        fx_data = yf.download(
-            "EURUSD=X",
-            start=start,
-            auto_adjust=True,
-            progress=False
-        )
-
-        if fx_data.empty:
-            raise RuntimeError(
-                "No se pudo descargar EUR/USD. "
-                "Utiliza --eurusd para introducir un cambio manual."
-            )
-
-        fx = clean_series(
-            get_close(fx_data, "EURUSD=X")
-        )
-
-        fx = fx.reindex(prices.index).ffill().bfill()
-
-    if fx.isna().any() or (fx <= 0).any():
-        raise RuntimeError("Hay valores de EUR/USD inválidos.")
+    fx = fx.reindex(prices.index).ffill().bfill()
 
     return prices, fx
 
 
+# ============================================================
+# 2. BACKTESTING DE UNA EMPRESA
+# ============================================================
+
 def calculate_backtest(
     prices,
     fx,
+    ticker,
     years,
     capital,
     fee_eur
 ):
 
+    prices = prices.dropna()
+
+    if prices.empty:
+        raise ValueError(f"No hay precios disponibles para {ticker}.")
+
     end_date = prices.index[-1]
 
-    # Fecha objetivo: misma fecha del calendario hace N años.
+    # Fecha objetivo hace N años.
     target_date = end_date - pd.DateOffset(years=years)
 
-    # Última sesión bursátil disponible en o antes de la fecha objetivo.
-    available_dates = prices.index[prices.index <= target_date]
+    available_dates = prices.index[
+        prices.index <= target_date
+    ]
 
     if len(available_dates) == 0:
         raise ValueError(
-            f"No hay datos suficientes para el horizonte de {years} años."
+            f"No hay suficientes datos para {ticker}, {years} años."
         )
 
     entry_date = available_dates[-1]
@@ -141,26 +246,27 @@ def calculate_backtest(
     entry_price = float(prices.loc[entry_date])
     exit_price = float(prices.loc[exit_date])
 
-    # Número de acciones fraccionadas adquiridas.
+    # Divisas.
+    ticker_fx = fx.reindex(prices.index).ffill().bfill()
+
+    entry_fx = float(ticker_fx.loc[entry_date])
+    exit_fx = float(ticker_fx.loc[exit_date])
+
+    # Acciones fraccionadas.
     shares = capital / entry_price
 
-    # Conversión de las comisiones EUR a USD.
-    entry_fx = float(fx.loc[entry_date])
-    exit_fx = float(fx.loc[exit_date])
-
+    # Comisiones.
     entry_fee = fee_eur * entry_fx
     exit_fee = fee_eur * exit_fx
 
-    # Desembolso inicial incluyendo comisión de compra.
+    # Desembolso inicial.
     initial_outlay = capital + entry_fee
 
-    # Valor de las acciones en la venta.
+    # Venta.
     gross_sale = shares * exit_price
-
-    # Ingreso neto después de la comisión de venta.
     net_sale = gross_sale - exit_fee
 
-    # Resultado final.
+    # Beneficio neto.
     net_profit = net_sale - initial_outlay
 
     net_return = (
@@ -174,14 +280,16 @@ def calculate_backtest(
     days_held = (exit_date - entry_date).days
 
     if net_sale > 0 and days_held > 0:
+
         annualized_return = (
             (net_sale / initial_outlay)
             ** (365.25 / days_held) - 1
         ) * 100
+
     else:
         annualized_return = np.nan
 
-    # Maximum Drawdown durante el periodo.
+    # Maximum Drawdown.
     historical_window = prices.loc[entry_date:exit_date]
 
     drawdown = (
@@ -191,14 +299,14 @@ def calculate_backtest(
 
     max_drawdown = drawdown.min() * 100
 
-    # Precio que necesitaríamos para recuperar todo el desembolso.
+    # Punto de equilibrio.
     breakeven_price = (
         initial_outlay + exit_fee
     ) / shares
 
     return {
+        "ticker": ticker,
         "horizonte_anios": years,
-        "fecha_objetivo": target_date.date(),
         "fecha_compra": entry_date.date(),
         "fecha_venta": exit_date.date(),
         "dias_invertidos": days_held,
@@ -220,32 +328,38 @@ def calculate_backtest(
     }
 
 
-def create_graphs(prices, fx, results, capital, fee_eur, output):
+# ============================================================
+# 3. GENERACIÓN DE GRÁFICOS MULTIACTIVO
+# ============================================================
+
+def create_graphs(prices, fx, results, fee_eur, output):
 
     output.mkdir(parents=True, exist_ok=True)
 
-    # Gráfico 1: evolución de cada inversión en porcentaje neto.
-    fig, ax = plt.subplots(figsize=(13, 7))
+    # --------------------------------------------------------
+    # GRÁFICO 1: EVOLUCIÓN DE LA RENTABILIDAD NETA
+    # --------------------------------------------------------
+
+    fig, ax = plt.subplots(figsize=(14, 7))
 
     for result in results:
 
+        ticker = result["ticker"]
         years = result["horizonte_anios"]
+
         entry_date = pd.Timestamp(result["fecha_compra"])
 
-        entry_price = result["precio_compra_usd"]
-        entry_fx = result["comision_compra_usd"] / fee_eur if fee_eur else 1
+        ticker_prices = prices[ticker].dropna()
+
+        window = ticker_prices.loc[entry_date:]
+
+        ticker_fx = fx.reindex(window.index).ffill().bfill()
 
         shares = result["acciones"]
         initial_outlay = result["desembolso_total_usd"]
 
-        window = prices.loc[entry_date:]
-
-        # Valor liquidable: descuentamos la posible comisión de venta
-        # en cada fecha, usando el cambio EUR/USD histórico.
-        fx_window = fx.loc[window.index]
-
         net_liquidation = (
-            shares * window - fee_eur * fx_window
+            shares * window - fee_eur * ticker_fx
         )
 
         roi_path = (
@@ -255,47 +369,53 @@ def create_graphs(prices, fx, results, capital, fee_eur, output):
         ax.plot(
             roi_path.index,
             roi_path.values,
-            label=f"Compra hace {years} años",
-            linewidth=1.8
+            label=f"{ticker} · {years} años",
+            linewidth=1.5
         )
 
     ax.axhline(
         0,
         color="black",
         linestyle="--",
-        linewidth=1,
         label="Punto de equilibrio"
     )
 
-    ax.set_title("AAPL: evolución de inversiones históricas")
+    ax.set_title("Backtesting: evolución de rentabilidad neta")
     ax.set_xlabel("Fecha")
-    ax.set_ylabel("Rentabilidad neta hipotética (%)")
+    ax.set_ylabel("Rentabilidad neta (%)")
+
+    ax.legend(ncol=2, fontsize=8)
     ax.grid(alpha=0.25)
-    ax.legend()
 
     plt.tight_layout()
-    plt.savefig(output / "backtest_evolucion.png", dpi=160)
+    plt.savefig(output / "01_evolucion_rentabilidad.png", dpi=160)
     plt.close()
 
-    # Gráfico 2: precio normalizado desde cada compra.
-    fig, ax = plt.subplots(figsize=(13, 7))
+    # --------------------------------------------------------
+    # GRÁFICO 2: PRECIO NORMALIZADO
+    # --------------------------------------------------------
+
+    fig, ax = plt.subplots(figsize=(14, 7))
 
     for result in results:
 
-        entry_date = pd.Timestamp(result["fecha_compra"])
+        ticker = result["ticker"]
         years = result["horizonte_anios"]
 
-        window = prices.loc[entry_date:]
+        entry_date = pd.Timestamp(result["fecha_compra"])
+
+        ticker_prices = prices[ticker].dropna()
+
+        window = ticker_prices.loc[entry_date:]
 
         normalized = (
-            window / float(result["precio_compra_usd"])
+            window / result["precio_compra_usd"]
         ) * 100
 
         ax.plot(
             normalized.index,
             normalized.values,
-            label=f"{years} años",
-            linewidth=1.8
+            label=f"{ticker} · {years} años"
         )
 
     ax.axhline(
@@ -305,19 +425,23 @@ def create_graphs(prices, fx, results, capital, fee_eur, output):
         label="Precio de compra"
     )
 
-    ax.set_title("AAPL: evolución normalizada del precio")
+    ax.set_title("Evolución normalizada de los precios")
     ax.set_xlabel("Fecha")
-    ax.set_ylabel("Índice de precio (100 = compra)")
-    ax.legend()
+    ax.set_ylabel("Índice (100 = compra)")
+
+    ax.legend(ncol=2, fontsize=8)
     ax.grid(alpha=0.25)
 
     plt.tight_layout()
-    plt.savefig(output / "backtest_precio_normalizado.png", dpi=160)
+    plt.savefig(output / "02_precios_normalizados.png", dpi=160)
     plt.close()
 
-    # Gráfico 3: rentabilidad final neta.
-    horizons = [
-        str(r["horizonte_anios"]) + " años"
+    # --------------------------------------------------------
+    # GRÁFICO 3: COMPARACIÓN DE RENTABILIDADES
+    # --------------------------------------------------------
+
+    labels = [
+        f"{r['ticker']}\n{r['horizonte_anios']} años"
         for r in results
     ]
 
@@ -326,9 +450,12 @@ def create_graphs(prices, fx, results, capital, fee_eur, output):
         for r in results
     ]
 
-    fig, ax = plt.subplots(figsize=(9, 6))
+    fig, ax = plt.subplots(figsize=(14, 7))
 
-    bars = ax.bar(horizons, returns)
+    bars = ax.bar(
+        labels,
+        returns
+    )
 
     ax.axhline(
         0,
@@ -336,26 +463,64 @@ def create_graphs(prices, fx, results, capital, fee_eur, output):
         linestyle="--"
     )
 
-    ax.set_title("AAPL: rentabilidad neta por horizonte")
+    ax.set_title("Rentabilidad neta por activo y horizonte")
     ax.set_ylabel("Rentabilidad neta (%)")
 
     ax.bar_label(
         bars,
-        fmt="%.2f%%",
-        padding=3
+        fmt="%.1f%%",
+        padding=3,
+        fontsize=8
     )
 
+    ax.tick_params(axis="x", labelsize=8)
     ax.grid(axis="y", alpha=0.2)
 
     plt.tight_layout()
-    plt.savefig(output / "backtest_comparacion.png", dpi=160)
+    plt.savefig(output / "03_comparacion_rentabilidad.png", dpi=160)
     plt.close()
 
+    # --------------------------------------------------------
+    # GRÁFICO 4: MAXIMUM DRAWDOWN
+    # --------------------------------------------------------
+
+    drawdowns = [
+        r["maximum_drawdown_pct"]
+        for r in results
+    ]
+
+    fig, ax = plt.subplots(figsize=(14, 7))
+
+    ax.bar(
+        labels,
+        drawdowns
+    )
+
+    ax.set_title("Maximum Drawdown por activo y horizonte")
+    ax.set_ylabel("Caída máxima (%)")
+
+    ax.tick_params(axis="x", labelsize=8)
+    ax.grid(axis="y", alpha=0.2)
+
+    plt.tight_layout()
+    plt.savefig(output / "04_maximum_drawdown.png", dpi=160)
+    plt.close()
+
+
+# ============================================================
+# 4. PROGRAMA PRINCIPAL
+# ============================================================
 
 def main():
 
     parser = argparse.ArgumentParser(
-        description="Backtesting histórico de Apple."
+        description="Backtesting histórico multiactivo."
+    )
+
+    parser.add_argument(
+        "--tickers",
+        nargs="+",
+        default=["AAPL", "ORCL", "PLTR", "UBS"]
     )
 
     parser.add_argument(
@@ -406,61 +571,127 @@ def main():
     if not args.years or any(y <= 0 for y in args.years):
         raise SystemExit("Los horizontes deben ser positivos.")
 
+    if args.eurusd is not None and args.eurusd <= 0:
+        raise SystemExit("--eurusd debe ser positivo.")
+
+    tickers = list(dict.fromkeys(
+        ticker.upper() for ticker in args.tickers
+    ))
+
+    # Descargar datos.
     prices, fx = download_data(
+        tickers,
         max(args.years),
         args.eurusd
     )
 
     results = []
+    skipped = []
 
-    for years in sorted(set(args.years)):
+    # Ejecutar el backtesting de cada empresa y horizonte.
+    for ticker in prices.columns:
 
-        result = calculate_backtest(
-            prices,
-            fx,
-            years,
-            args.capital_usd,
-            args.fee_eur
+        logging.info("Analizando %s...", ticker)
+
+        ticker_prices = prices[ticker].dropna()
+
+        ticker_fx = (
+            fx.reindex(ticker_prices.index)
+            .ffill()
+            .bfill()
         )
 
-        results.append(result)
+        for years in sorted(set(args.years)):
+
+            try:
+
+                result = calculate_backtest(
+                    ticker_prices,
+                    ticker_fx,
+                    ticker,
+                    years,
+                    args.capital_usd,
+                    args.fee_eur
+                )
+
+                results.append(result)
+
+                logging.info(
+                    "%s: backtest de %s años completado.",
+                    ticker,
+                    years
+                )
+
+            except ValueError as exc:
+
+                logging.warning(
+                    "No se pudo completar %s (%s años): %s",
+                    ticker,
+                    years,
+                    exc
+                )
+
+                skipped.append({
+                    "ticker": ticker,
+                    "horizonte_anios": years,
+                    "motivo": str(exc)
+                })
+
+    if not results:
+        raise RuntimeError(
+            "No se pudo completar ningún backtest."
+        )
 
     df = pd.DataFrame(results)
+
+    df = df.sort_values(
+        ["ticker", "horizonte_anios"]
+    )
 
     args.output.mkdir(
         parents=True,
         exist_ok=True
     )
 
+    # Guardar resultados.
     df.to_csv(
-        args.output / "backtest_AAPL.csv",
+        args.output / "backtest_multiactivo.csv",
         index=False
     )
 
+    # Guardar histórico.
+    historical_data = prices.copy()
+
+    historical_data["EURUSD_USD_por_EUR"] = (
+        fx.reindex(prices.index).ffill().bfill()
+    )
+
+    historical_data.to_csv(
+        args.output / "historico_multiactivo.csv"
+    )
+
+    # Guardar errores de horizontes no disponibles.
+    if skipped:
+
+        pd.DataFrame(skipped).to_csv(
+            args.output / "horizontes_no_completados.csv",
+            index=False
+        )
+
+    # Crear gráficos.
     create_graphs(
         prices,
         fx,
         results,
-        args.capital_usd,
         args.fee_eur,
         args.output
     )
 
-    pd.DataFrame({
-        "fecha": prices.index,
-        "precio_ajustado_usd": prices.values,
-        "EURUSD_USD_por_EUR": fx.values
-    }).to_csv(
-        args.output / "historico_AAPL.csv",
-        index=False
-    )
-
-    print("\n========== AAPL HISTORICAL BACKTEST ==========\n")
-
+    # Mostrar resultados.
     display_columns = [
+        "ticker",
         "horizonte_anios",
         "fecha_compra",
-        "fecha_venta",
         "precio_compra_usd",
         "precio_venta_usd",
         "acciones",
@@ -470,13 +701,23 @@ def main():
         "maximum_drawdown_pct"
     ]
 
+    print("\n==============================================")
+    print("       QUANT LAB - HISTORICAL BACKTEST")
+    print("==============================================\n")
+
     print(
         df[display_columns]
         .round(3)
         .to_string(index=False)
     )
 
-    print(f"\nResultados guardados en: {args.output.resolve()}")
+    print("\nActivos descargados:")
+    print(", ".join(prices.columns))
+
+    print("\nResultados guardados en:")
+    print(args.output.resolve())
+
+    print("\nAnálisis completado.")
 
 
 if __name__ == "__main__":
