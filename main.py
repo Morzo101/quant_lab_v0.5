@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Quant Lab multiactivo: AAPL, ORCL, PLTR y UBS.
-Datos ajustados descargados mediante yfinance. Modelos GBM y bootstrap histórico
+Datos ajustados descargados mediante yfinance. Modelos GBM y bootstrap para el histórico
 multivariante (muestreo de filas sincronizadas para preservar correlaciones).
 
 IMPORTANTE:
@@ -29,80 +29,176 @@ DEFAULT_TICKERS = ["AAPL", "ORCL", "PLTR", "UBS"]
 DEFAULT_HORIZONS = [1, 3, 6, 12, 24]
 
 
+PERIOD_CHOICES = ["1mo", "3mo", "6mo", "1y", "2y", "3y", "5y", "10y", "max"]
+
+
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Quant Lab multiactivo: histórico, riesgo y Monte Carlo."
     )
-    parser.add_argument("--tickers", nargs="+", default=DEFAULT_TICKERS)
-    parser.add_argument("--period", default="5y",
-                        choices=["1y", "2y", "3y", "5y", "10y", "max"])
+    parser.add_argument("--tickers", nargs="+", default=DEFAULT_TICKERS,
+                        help="Símbolos de Yahoo Finance, por ejemplo IONQ TSM NVDA.")
+    parser.add_argument("--period", choices=PERIOD_CHOICES, default=None,
+                        help="Periodo histórico: 1mo, 3mo, 6mo, 1y, 2y, 3y, 5y, 10y o max.")
+    parser.add_argument("--start", default=None, help="Fecha inicial YYYY-MM-DD (incluida).")
+    parser.add_argument("--end", default=None, help="Fecha final YYYY-MM-DD (incluida). Por defecto, hoy.")
     parser.add_argument("--sims", type=int, default=50_000)
     parser.add_argument("--capital-usd", type=float, default=85.0,
-                        help="Capital asignado a cada acción individual y al portfolio.")
+                        help="Capital invertido por acción; las comisiones se pagan aparte.")
     parser.add_argument("--fee-eur", type=float, default=1.0,
                         help="Comisión por operación, expresada en EUR.")
     parser.add_argument("--eurusd", type=float, default=None,
                         help="USD por EUR. Si se omite, intenta descargar EURUSD=X.")
-    parser.add_argument("--horizons", nargs="+", type=int, default=DEFAULT_HORIZONS)
+    parser.add_argument("--horizons", nargs="+", type=int, default=DEFAULT_HORIZONS,
+                        help="Horizontes de simulación en meses.")
+    parser.add_argument("--methods", nargs="+", choices=["gbm", "bootstrap"],
+                        default=["gbm", "bootstrap"],
+                        help="Modelos que se ejecutarán (por defecto, ambos).")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--chunk-size", type=int, default=2000)
     parser.add_argument("--output", type=Path, default=Path("results"))
-    parser.add_argument("--fan-horizon", type=int, default=12)
+    parser.add_argument("--fan-horizon", type=int, default=12,
+                        help="Horizonte en meses para los gráficos de trayectorias.")
     return parser.parse_args()
 
 
-def download_prices(tickers: List[str], period: str) -> Tuple[pd.DataFrame, float]:
-    logging.info("Descargando precios ajustados: %s (%s)", ", ".join(tickers), period)
-    raw = yf.download(
-        tickers=tickers,
-        period=period,
-        interval="1d",
-        auto_adjust=True,
-        group_by="column",
-        progress=False,
-        threads=True,
-    )
-    if raw.empty:
-        raise RuntimeError("Yahoo Finance no devolvió datos. Comprueba conexión y tickers.")
+def _clean_price_series(series: pd.Series, ticker: str) -> pd.Series:
+    """Limpia cierres y normaliza el índice a fechas sin zona horaria."""
+    result = pd.to_numeric(series, errors="coerce").dropna().copy()
+    index = pd.DatetimeIndex(pd.to_datetime(result.index))
+    if index.tz is not None:
+        index = index.tz_localize(None)
+    result.index = index.normalize()
+    result = result[~result.index.duplicated(keep="last")].sort_index()
+    result = result[result > 0]
+    result.name = ticker
+    return result
 
-    if isinstance(raw.columns, pd.MultiIndex):
-        level0 = raw.columns.get_level_values(0)
-        field = "Close" if "Close" in level0 else level0[0]
-        prices = raw[field].copy()
+
+def _extract_close(data: pd.DataFrame, ticker: str) -> pd.Series:
+    """Extrae Close de respuestas yfinance con columnas simples o MultiIndex."""
+    if data.empty:
+        raise ValueError(f"Yahoo Finance devolvió datos vacíos para {ticker}.")
+    if isinstance(data.columns, pd.MultiIndex):
+        close_block = None
+        for level in range(data.columns.nlevels):
+            if "Close" in data.columns.get_level_values(level):
+                close_block = data.xs("Close", axis=1, level=level, drop_level=True)
+                break
+        if close_block is None:
+            raise ValueError(f"No se encontró Close para {ticker}.")
+        if isinstance(close_block, pd.Series):
+            series = close_block
+        elif ticker in close_block.columns:
+            series = close_block[ticker]
+        elif len(close_block.columns) == 1:
+            series = close_block.iloc[:, 0]
+        else:
+            raise ValueError(f"No se pudo identificar la serie de {ticker}.")
     else:
-        # Descarga de un solo ticker
-        col = "Close" if "Close" in raw.columns else raw.columns[0]
-        prices = raw[[col]].rename(columns={col: tickers[0]})
+        if "Close" not in data.columns:
+            raise ValueError(f"No se encontró Close para {ticker}.")
+        series = data["Close"]
+    return _clean_price_series(series, ticker)
 
-    if isinstance(prices, pd.Series):
-        prices = prices.to_frame(name=tickers[0])
 
-    # Normaliza nombres y conserva solo los tickers solicitados.
-    prices.columns = [str(c) for c in prices.columns]
-    missing = [t for t in tickers if t not in prices.columns]
-    if missing:
-        raise RuntimeError(
-            f"No se han encontrado datos para: {missing}. "
-            "Comprueba los símbolos en Yahoo Finance."
-        )
-    prices = prices[tickers].apply(pd.to_numeric, errors="coerce")
-    prices = prices.dropna(how="all").ffill().dropna()
+def _download_one_ticker(ticker: str, period: str | None = None,
+                         start: str | None = None, end: str | None = None) -> pd.Series:
+    """Descarga un activo individualmente para evitar ambigüedades MultiIndex."""
+    kwargs = {"auto_adjust": True, "interval": "1d"}
+    if start is not None:
+        kwargs["start"] = start
+    else:
+        kwargs["period"] = period or "5y"
+    if end is not None:
+        # Yahoo trata end como exclusivo; el argumento CLI se interpreta como inclusivo.
+        kwargs["end"] = (pd.Timestamp(end) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
 
-    # Tipo de cambio: Yahoo EURUSD=X expresa USD por EUR.
-    fx = np.nan
+    errors = []
     try:
-        fx_data = yf.download("EURUSD=X", period="5d", interval="1d",
-                              auto_adjust=True, progress=False)
-        if not fx_data.empty:
-            if isinstance(fx_data.columns, pd.MultiIndex):
-                fx_series = fx_data["Close"].iloc[:, 0]
-            else:
-                fx_series = fx_data["Close"]
-            fx = float(fx_series.dropna().iloc[-1])
+        history = yf.Ticker(ticker).history(**kwargs)
+        if not history.empty:
+            return _extract_close(history, ticker)
+    except Exception as exc:
+        errors.append(str(exc))
+
+    try:
+        download_kwargs = dict(kwargs, progress=False, threads=False)
+        raw = yf.download(ticker, **download_kwargs)
+        if not raw.empty:
+            return _extract_close(raw, ticker)
+    except Exception as exc:
+        errors.append(str(exc))
+
+    detail = " | ".join(errors) if errors else "Yahoo Finance devolvió datos vacíos."
+    raise RuntimeError(f"No se pudieron descargar datos de {ticker}: {detail}")
+
+
+def download_prices(tickers: List[str], period: str | None = None,
+                    start: str | None = None, end: str | None = None
+                    ) -> Tuple[pd.DataFrame, float]:
+    """Descarga activos uno a uno y alinea fechas comunes para preservar correlaciones."""
+    label = f"{start} a {end or 'hoy'}" if start else (period or "5y")
+    logging.info("Descargando precios ajustados: %s (%s)", ", ".join(tickers), label)
+
+    downloaded: Dict[str, pd.Series] = {}
+    failed = []
+    for ticker in tickers:
+        try:
+            downloaded[ticker] = _download_one_ticker(ticker, period, start, end)
+        except Exception as exc:
+            failed.append(f"{ticker}: {exc}")
+            logging.error("%s", failed[-1])
+
+    if not downloaded:
+        raise RuntimeError("No se pudo descargar ningún activo. " + " | ".join(failed))
+
+    # El bootstrap multivariante necesita observaciones simultáneas. No rellenamos
+    # cierres ausentes artificialmente: usamos únicamente fechas comunes.
+    prices = pd.concat(downloaded, axis=1).sort_index()
+    prices.columns = list(downloaded.keys())
+    prices = prices.replace([np.inf, -np.inf], np.nan).dropna(how="any")
+    if len(prices) < 16:
+        raise RuntimeError(
+            f"Solo hay {len(prices)} fechas comunes válidas; se necesitan al menos 16. "
+            "Amplía el histórico o comprueba los tickers."
+        )
+    if failed:
+        logging.warning("Se continuará sin los activos no descargados: %s", "; ".join(failed))
+    if len(prices) < 60:
+        logging.warning(
+            "El histórico contiene menos de 60 observaciones comunes. "
+            "Las estimaciones de riesgo y Monte Carlo serán poco estables."
+        )
+
+    # EURUSD=X expresa USD por EUR; se utiliza el último cambio para convertir comisiones.
+    eurusd = np.nan
+    try:
+        fx_series = _download_one_ticker("EURUSD=X", period="5d")
+        if not fx_series.empty:
+            eurusd = float(fx_series.iloc[-1])
     except Exception as exc:
         logging.warning("No se pudo descargar EUR/USD: %s", exc)
 
-    return prices, fx
+    return prices, eurusd
+
+
+def validate_dates(start: str | None, end: str | None) -> tuple[str | None, str | None]:
+    """Valida fechas ISO y devuelve cadenas YYYY-MM-DD."""
+    if end and not start:
+        raise SystemExit("--end requiere también --start.")
+    if not start:
+        return None, None
+    try:
+        start_ts = pd.Timestamp(start).normalize()
+        end_ts = pd.Timestamp(end).normalize() if end else pd.Timestamp.today().normalize()
+    except Exception as exc:
+        raise SystemExit("Las fechas deben tener formato YYYY-MM-DD.") from exc
+    if end_ts < start_ts:
+        raise SystemExit("--end no puede ser anterior a --start.")
+    if end_ts > pd.Timestamp.today().normalize():
+        raise SystemExit("--end no puede ser una fecha futura.")
+    return start_ts.strftime("%Y-%m-%d"), end_ts.strftime("%Y-%m-%d")
 
 
 def calculate_metrics(prices: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
@@ -162,8 +258,8 @@ def simulate_terminal_chunked(
     tickers = list(prices.columns)
     hist = returns[tickers].to_numpy(dtype=float)
     n_obs, n_assets = hist.shape
-    if n_obs < 30:
-        raise RuntimeError("Hay menos de 30 rendimientos diarios; histórico insuficiente.")
+    if n_obs < 15:
+        raise RuntimeError("Hay menos de 15 rendimientos diarios; histórico insuficiente.")
 
     results = []
     terminal_store: Dict[int, np.ndarray] = {
@@ -311,10 +407,13 @@ def save_plots(
     plt.savefig(output / "03_riesgo_rentabilidad_historica.png", dpi=160)
     plt.close()
 
-    # 4. Distribuciones terminales por modelo y horizonte de 12 meses.
+    # 4. Distribuciones terminales: preferimos 12 meses; si no está seleccionado,
+    # mostramos el horizonte más largo solicitado para evitar un gráfico vacío.
+    available_horizons = [h for _, h in terminal]
+    distribution_horizon = 12 if 12 in available_horizons else max(available_horizons)
     fig, ax = plt.subplots(figsize=(12, 6))
     for (model, horizon), final_matrix in terminal.items():
-        if horizon != 12:
+        if horizon != distribution_horizon:
             continue
         for j, ticker in enumerate(prices.columns):
             roi = net_result(
@@ -325,13 +424,13 @@ def save_plots(
                     linewidth=1.5, label=f"{ticker} · {model}")
     ax.axvline(0, color="black", linestyle="--", linewidth=1,
                label="Equilibrio neto")
-    ax.set_title("Distribución de rentabilidad neta simulada a 12 meses")
+    ax.set_title(f"Distribución de rentabilidad neta simulada a {distribution_horizon} meses")
     ax.set_xlabel("Rentabilidad neta sobre desembolso inicial (%)")
     ax.set_ylabel("Densidad")
     ax.legend(ncol=2, fontsize=8)
     ax.grid(alpha=0.2)
     plt.tight_layout()
-    plt.savefig(output / "04_distribuciones_12m.png", dpi=160)
+    plt.savefig(output / f"04_distribuciones_{distribution_horizon}m.png", dpi=160)
     plt.close()
 
     # 5. Trayectorias y bandas fan chart, una figura por ticker/modelo.
@@ -363,25 +462,47 @@ def save_plots(
 def main():
     args = parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+
     if args.sims < 100:
         raise SystemExit("--sims debe ser al menos 100.")
     if args.capital_usd <= 0 or args.fee_eur < 0:
         raise SystemExit("Capital debe ser positivo y la comisión no negativa.")
-    if any(h <= 0 for h in args.horizons):
-        raise SystemExit("Todos los horizontes deben ser positivos.")
+    if args.eurusd is not None and args.eurusd <= 0:
+        raise SystemExit("--eurusd debe ser mayor que cero.")
+    if args.chunk_size <= 0:
+        raise SystemExit("--chunk-size debe ser mayor que cero.")
+    if not args.horizons or any(h <= 0 for h in args.horizons):
+        raise SystemExit("Todos los horizontes deben ser meses positivos.")
+    if args.fan_horizon <= 0:
+        raise SystemExit("--fan-horizon debe ser positivo.")
 
-    tickers = list(dict.fromkeys([t.upper() for t in args.tickers]))
-    prices, downloaded_fx = download_prices(tickers, args.period)
+    start, end = validate_dates(args.start, args.end)
+    if start and args.period:
+        raise SystemExit("Utiliza --period o --start/--end, no ambos.")
+    period = args.period or (None if start else "5y")
+    tickers = list(dict.fromkeys(t.upper().strip() for t in args.tickers if t.strip()))
+    if not tickers:
+        raise SystemExit("Debes indicar al menos un ticker.")
+
+    prices, downloaded_fx = download_prices(tickers, period=period, start=start, end=end)
     eurusd = args.eurusd if args.eurusd is not None else downloaded_fx
     if not np.isfinite(eurusd) or eurusd <= 0:
         raise RuntimeError(
-            "No se pudo obtener EUR/USD. Vuelve a ejecutar indicando --eurusd "
-            "(USD por EUR), por ejemplo --eurusd 1.08."
+            "No se pudo obtener EUR/USD. Repite con --eurusd (USD por EUR), "
+            "por ejemplo --eurusd 1.08."
         )
+
+    effective_tickers = list(prices.columns)
+    logging.info("Activos incluidos: %s", ", ".join(effective_tickers))
+    if len(prices) < 16:
+        raise RuntimeError("No hay suficientes observaciones para calcular rendimientos.")
+
     fee_one_way_usd = fee_usd(args.fee_eur, eurusd)
     round_trip_fee_usd = 2 * fee_one_way_usd
-
     returns, historical_metrics = calculate_metrics(prices)
+    if returns.empty or len(returns) < 15:
+        raise RuntimeError("No hay suficientes rendimientos diarios para Monte Carlo.")
+
     args.output.mkdir(parents=True, exist_ok=True)
     prices.to_csv(args.output / "precios_ajustados.csv")
     returns.to_csv(args.output / "rendimientos_diarios.csv")
@@ -390,37 +511,38 @@ def main():
     logging.info("EUR/USD usado: %.5f USD por EUR", eurusd)
     logging.info("Comisión por lado: $%.4f; ida y vuelta: $%.4f",
                  fee_one_way_usd, round_trip_fee_usd)
+    logging.info("Observaciones comunes: %d", len(returns))
+
+    # Los motores de simulación acumulan retornos mediante exp(sum(r)); por tanto,
+    # deben recibir retornos logarítmicos, no cambios porcentuales simples.
+    simulation_returns = np.log(prices / prices.shift(1)).dropna(how="any")
+    if len(simulation_returns) < 15:
+        raise RuntimeError("No hay suficientes retornos logarítmicos para Monte Carlo.")
 
     all_results = []
     terminal_for_plot = {}
     fan_paths = {}
-    for model in ["gbm", "bootstrap"]:
+    for model in args.methods:
         logging.info("Ejecutando modelo %s", model.upper())
-        # Semillas independientes y reproducibles por modelo.
         seed_offset = 0 if model == "gbm" else 10_000
         rng = np.random.default_rng(args.seed + seed_offset)
         mc, terminal_by_horizon = simulate_terminal_chunked(
-            returns, prices, args.horizons, args.sims, model, rng,
+            simulation_returns, prices, args.horizons, args.sims, model, rng,
             args.capital_usd, round_trip_fee_usd, args.chunk_size
         )
         all_results.append(mc)
-        for h, matrix in terminal_by_horizon.items():
-            terminal_for_plot[(model, h)] = matrix
+        for horizon, matrix in terminal_by_horizon.items():
+            terminal_for_plot[(model, horizon)] = matrix
 
         fan_rng = np.random.default_rng(args.seed + seed_offset + 99)
-        for ticker in tickers:
+        for ticker in effective_tickers:
             fan_paths[(ticker, model)] = simulate_fan_paths(
-                returns, prices, ticker, args.fan_horizon,
+                simulation_returns, prices, ticker, args.fan_horizon,
                 min(args.sims, 10_000), model, fan_rng
             )
 
     mc_results = pd.concat(all_results, ignore_index=True)
     mc_results.to_csv(args.output / "resultados_monte_carlo.csv", index=False)
-
-    # Comparación simple de cartera equiponderada: se simula con los mismos
-    # shocks conjuntos; costes de entrada/salida aplicados a la cartera total.
-    # Para mantener el proyecto transparente, se reporta aparte en una versión
-    # posterior; aquí se entrega comparación homogénea por activo.
 
     save_plots(
         prices, returns, mc_results, terminal_for_plot,
@@ -428,12 +550,17 @@ def main():
         args.fan_horizon, fan_paths
     )
 
+    print("\n=== RESUMEN DEL ANÁLISIS ===")
+    print(f"Periodo: {start or period} - {end or 'última sesión disponible'}")
+    print(f"Activos: {', '.join(effective_tickers)}")
+    print(f"Observaciones comunes: {len(returns)}")
     print("\n=== MÉTRICAS HISTÓRICAS ===")
     print(historical_metrics.round(3).to_string(index=False))
     print("\n=== MONTE CARLO (primeras filas) ===")
     print(mc_results.head(12).round(3).to_string(index=False))
     print(f"\nResultados guardados en: {args.output.resolve()}")
-    print("Nota: no incluye impuestos, spread, slippage ni otros costes del bróker.")
+    print("* No incluye impuestos, spread, slippage ni otros costes del bróker.*")
+    print("Las simulaciones son escenarios basados en datos pasados.")
 
 
 if __name__ == "__main__":
