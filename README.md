@@ -1,100 +1,159 @@
-# Quant Lab Multiactivo (Fedora + VS Code)
+# Quant Lab — Guía de uso
 
-Proyecto de investigación cuantitativa en Python para AAPL, ORCL, PLTR y UBS.
-Incluye histórico ajustado, métricas de riesgo, correlaciones, GBM, bootstrap
-histórico multivariante, costes de compra/venta y gráficos.
+## 1. Descripción
 
-## 1. Requisitos
+Quant Lab es un proyecto de análisis cuantitativo de acciones desarrollado en Python. Utiliza datos históricos de Yahoo Finance para estudiar activos financieros, calcular métricas de riesgo y realizar simulaciones mediante modelos Monte Carlo.
 
-- Fedora Linux
-- Python 3.10 o superior
-- Conexión a Internet para descargar datos de Yahoo Finance
-- VS Code (opcional; también funciona desde terminal)
+**Modelos implementados:**
+- Geometric Brownian Motion (GBM).
+- Historical Bootstrap.
+- Backtesting histórico.
+- Análisis de rentabilidad y riesgo.
 
-## 2. Instalación
+## 2. Instalación y configuración
 
-Descomprime el ZIP y abre la carpeta `quant_lab_multiactivo` en VS Code.
-
-En el terminal integrado:
+Activar el entorno virtual:
 
 ```bash
-sudo dnf install python3 python3-pip
-python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
 ```
 
-En VS Code, selecciona el intérprete:
-`Ctrl+Shift+P` → `Python: Select Interpreter` → `.venv/bin/python`.
-
-## 3. Ejecución solicitada
+Instalar dependencias:
 
 ```bash
-python main.py --tickers AAPL ORCL PLTR UBS --period 5y \
-  --sims 50000 --capital-usd 85 --fee-eur 1 \
-  --horizons 1 3 6 12 24 --fan-horizon 12
+pip install -r requirements.txt
 ```
 
-El programa descarga EUR/USD (`EURUSD=X`) para convertir la comisión en euros a
-dólares. Si la descarga falla, puedes introducir manualmente el cambio:
+Si todavía no existe `requirements.txt`:
 
 ```bash
-python main.py --tickers AAPL ORCL PLTR UBS --period 5y \
-  --sims 50000 --capital-usd 85 --fee-eur 1 --eurusd 1.08
+pip install yfinance pandas numpy matplotlib
 ```
 
-`--eurusd` significa USD por EUR, no EUR por USD.
+## 3. Monte Carlo
 
-## 4. Archivos generados
+El programa `main.py` permite analizar cualquier acción compatible con Yahoo Finance.
 
-Se crea `results/` con:
-- `precios_ajustados.csv`: precios históricos ajustados.
-- `rendimientos_diarios.csv`: rendimientos logarítmicos diarios.
-- `metricas_historicas.csv`: rentabilidad, volatilidad, Sharpe, Sortino y drawdown.
-- `resultados_monte_carlo.csv`: resultados por activo, modelo y horizonte.
-- `01_historico_normalizado.png`: evolución relativa base 100.
-- `02_correlaciones.png`: correlación de rendimientos.
-- `03_riesgo_rentabilidad_historica.png`: dispersión riesgo/rentabilidad.
-- `04_distribuciones_12m.png`: distribuciones de rentabilidad neta a 12 meses.
-- `05_trayectorias_<TICKER>_<MODELO>.png`: caminos y bandas de percentiles.
+### Comando básico
 
-## 5. Supuestos y limitaciones
+```bash
+python main.py --tickers NVDA --period 1y
+```
 
-- Todos los precios se analizan en USD. `UBS` es el ADR negociado en NYSE en USD.
-  Para analizar la cotización suiza en CHF, sustituye el ticker por `UBSG.SW`;
-  en ese caso se debe ampliar el modelo para convertir CHF a USD.
-- Capital de 85 USD aplicado a cada activo por separado en la comparación.
-- Se permiten acciones fraccionadas.
-- La comisión de 1 EUR se cobra al comprar y otros 1 EUR al vender.
-- La comisión se convierte a USD usando el último EUR/USD descargado.
-- El ROI neto descuenta las comisiones y usa como base el desembolso inicial
-  (capital más comisión de compra).
-- GBM estima media y covarianza de rendimientos logarítmicos diarios y supone
-  dinámica estacionaria y aproximadamente normal.
-- Bootstrap remuestrea filas completas de rendimientos históricos para conservar
-  la correlación contemporánea entre activos.
-- Los escenarios no son predicciones. No incluyen impuestos, spread, slippage,
-  riesgo de liquidez, cambios de régimen ni eventos corporativos futuros.
-- Sharpe/Sortino históricos son aproximaciones sin tasa libre de riesgo.
-- La métrica `sharpe_terminal_aprox` es solo media/desviación de resultados
-  terminales simulados; no es el Sharpe clásico de una serie temporal.
+### Analizar varias acciones
 
-## 6. Anthropic
+```bash
+python main.py --tickers AAPL NVDA TSM IONQ PLTR --period 1y
+```
 
-Anthropic es una empresa privada y no dispone de un ticker bursátil público.
-No se puede simular directamente el precio de sus acciones con datos de mercado.
-Se pueden estudiar empresas cotizadas relacionadas, pero no son equivalentes
-a tener exposición directa a Anthropic.
+### Seleccionar periodo histórico
 
-## 7. Interpretación
+```bash
+python main.py --tickers NVDA --period 3mo
+python main.py --tickers NVDA --period 6mo
+python main.py --tickers NVDA --period 1y
+python main.py --tickers NVDA --period 5y
+```
 
-No elijas un activo solo por la rentabilidad media simulada. Examina también:
-- probabilidad de terminar con pérdidas;
-- percentil 5 y CVaR 95%;
-- volatilidad y drawdown históricos;
-- sensibilidad al periodo elegido;
-- diferencia entre GBM y bootstrap;
-- efecto de comisiones sobre un capital pequeño.
+### Fechas personalizadas
 
-Este proyecto es educativo y no constituye asesoramiento financiero.
+```bash
+python main.py --tickers NVDA --start 2025-01-01 --end 2026-01-01
+```
+
+### Seleccionar modelo
+
+GBM:
+
+```bash
+python main.py --tickers NVDA --period 1y --method gbm
+```
+
+Bootstrap:
+
+```bash
+python main.py --tickers NVDA --period 1y --method bootstrap
+```
+
+### Configurar simulaciones y horizontes
+
+```bash
+python main.py --tickers NVDA --period 3mo --sims 50000 --horizons 1 3 6 12
+```
+
+Parámetros:
+- `--tickers`: acciones que se quieren analizar.
+- `--period`: periodo histórico.
+- `--start`: fecha inicial personalizada.
+- `--end`: fecha final personalizada.
+- `--method`: modelo de simulación, GBM o Bootstrap.
+- `--sims`: número de simulaciones.
+- `--horizons`: horizontes futuros en meses.
+- `--capital-usd`: capital asignado a cada activo.
+- `--fee-eur`: comisión por operación en euros.
+- `--eurusd`: tipo de cambio manual USD/EUR.
+
+**Nota:** si no se especifica un modelo, el programa ejecuta ambos modelos.
+
+## 4. Backtesting histórico
+
+El programa `backtesting.py` permite simular cuánto habría ganado o perdido una inversión realizada en el pasado.
+
+### Comando básico
+
+```bash
+python backtesting.py --tickers NVDA --period 3mo
+```
+
+### Analizar varias acciones
+
+```bash
+python backtesting.py --tickers AAPL NVDA TSM IONQ --period 1y
+```
+
+### Seleccionar capital y comisiones
+
+```bash
+python backtesting.py --tickers NVDA --period 1y --capital-usd 85 --fee-eur 1
+```
+
+### Comparar diferentes horizontes históricos
+
+```bash
+python backtesting.py --tickers NVDA --years 1 2 3 5
+```
+
+### Fechas personalizadas
+
+```bash
+python backtesting.py --tickers NVDA --start 2025-01-01 --end 2026-01-01
+```
+
+Parámetros:
+- `--tickers`: acciones que se quieren analizar.
+- `--period`: periodo de inversión histórico.
+- `--years`: horizontes expresados en años.
+- `--start`: fecha inicial personalizada.
+- `--end`: fecha final personalizada.
+- `--capital-usd`: capital invertido.
+- `--fee-eur`: comisión de compra y venta.
+- `--eurusd`: tipo de cambio manual.
+
+## 5. Ejemplos habituales
+
+### Analizar NVIDIA durante tres meses
+
+```bash
+python main.py --tickers NVDA --period 3mo --sims 50000
+```
+
+### Comparar IonQ, TSMC y NVIDIA
+
+```bash
+python main.py --tickers IONQ TSM NVDA --period 1y --sims 50000
+```
+
+### Estudiar una cartera tecnológica
+
+```bash
+python main.py --tickers AAPL MS
