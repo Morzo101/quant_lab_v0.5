@@ -15,7 +15,7 @@ Laboratorio personal de análisis cuantitativo de acciones con Python. Proyecto 
 
 ## Requisitos e instalación
 
-Python 3.10 o posterior, conexión a Internet para descargar precios y Git si se desea clonar el repositorio. Compatible con Linux, macOS y Windows; crea un entorno virtual distinto en cada equipo.
+Python 3.10 o posterior, conexión a Internet para descargar precios y Git si se desea clonar el repositorio. Compatible con Linux, macOS y Windows; crea un entorno virtual distinto en cada equipo (importaante para evitar errores).
 
 ```bash
 git clone <URL_DEL_REPOSITORIO>
@@ -23,7 +23,7 @@ cd <CARPETA_DEL_PROYECTO>
 python -m venv .venv
 ```
 
-En Linux y macOS (si es necesario, usa `python3` en lugar de `python`):
+En Linux y macOS (si es necesario, usa `python3` en los comandos de bash en lugar de `python`):
 
 ```bash
 source .venv/bin/activate
@@ -176,4 +176,4 @@ Añadir también los scripts y pruebas si aún no se han versionado, revisando a
 
 ## Limitaciones
 
-Los datos pueden contener errores o faltar. Las simulaciones dependen del histórico y no incorporan todos los riesgos, impuestos, spread ni deslizamiento. Los indicadores no sustituyen el análisis del negocio ni de su valoración. Proyecto educativo, no asesoramiento financiero.
+Los datos pueden contener errores o faltar. Las simulaciones dependen del histórico y no incorporan todos los riesgos como noticias muy recientes, impuestos, spread ni deslizamiento. Los indicadores no sustituyen el análisis del negocio ni de su valoración. Proyecto educativo, no asesoramiento financiero real. Antes de invertir realiza un análisis tambien de la empresa, su situación, empresas similares, mercado y de los posibles riesgos.
