@@ -157,3 +157,20 @@ python main.py --tickers IONQ TSM NVDA --period 1y --sims 50000
 
 ```bash
 python main.py --tickers AAPL MS
+
+
+Parámetro	Valor predeterminado	Función
+--tickers	AAPL ORCL PLTR UBS	Acciones que queremos estudiar.
+--period	5 años	Periodo histórico descargado.
+--start	Ninguno	Fecha inicial personalizada.
+--end	Ninguno	Fecha final personalizada.
+--sims	50.000	Número de simulaciones Monte Carlo.
+--capital-usd	85	Capital teórico invertido en cada acción.
+--fee-eur	1	Comisión por operación, en euros.
+--eurusd	Automático	Tipo de cambio USD por EUR, si queremos introducirlo manualmente.
+--horizons	1, 3, 6, 12, 24	Horizontes de simulación en meses.
+--methods	GBM y Bootstrap	Modelos estadísticos que queremos ejecutar.
+--seed	42	Semilla para reproducir las simulaciones.
+--chunk-size	2.000	Simulaciones procesadas en cada bloque.
+--output	results	Carpeta donde se guardan los resultados.
+--fan-horizon	12	Horizonte en meses del gráfico de trayectorias.
