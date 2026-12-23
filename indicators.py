@@ -1,6 +1,6 @@
 """Cálculo de indicadores técnicos a partir de series de precios ajustados.
 
-El módulo no descarga datos ni genera gráficos: recibe una serie de cierres y
+recibe una serie de cierres y
  devuelve las columnas calculadas. Esta separación facilita las pruebas y la
  reutilización de los cálculos en otros módulos del proyecto.
 """
