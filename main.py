@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
-Quant Lab multiactivo: AAPL, ORCL, PLTR y UBS.
+Quant Lab multiactivo: AAPL, ORCL, PLTR y UBS (por defecto) se pueden añadir más.
 Datos ajustados descargados mediante yfinance. Modelos GBM y bootstrap histórico
 multivariante (muestreo de filas sincronizadas para preservar correlaciones).
 
 IMPORTANTE:
-- Es un laboratorio educativo/de investigación, no una recomendación de inversión.
 - Los resultados dependen del periodo histórico y de los supuestos del modelo.
-- No incluye impuestos, spread, slippage ni posibles comisiones de cambio del bróker.
+- No incluye impuestos, spread, slippage ni posibles comisiones de cambio que varian en función bróker.
 """
 
 from __future__ import annotations
