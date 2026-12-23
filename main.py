@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Quant Lab multiactivo: AAPL, ORCL, PLTR y UBS.
-Datos ajustados descargados mediante yfinance. Modelos GBM y bootstrap para el histórico
+Datos ajustados descargados mediante yfinance. Modelos GBM y bootstrap histórico
 multivariante (muestreo de filas sincronizadas para preservar correlaciones).
 
 IMPORTANTE:
@@ -23,6 +23,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yfinance as yf
+
+from indicators import calculate_indicators
 
 TRADING_DAYS = 252
 DEFAULT_TICKERS = ["AAPL", "ORCL", "PLTR", "UBS"]
@@ -134,18 +136,69 @@ def _download_one_ticker(ticker: str, period: str | None = None,
     raise RuntimeError(f"No se pudieron descargar datos de {ticker}: {detail}")
 
 
-def download_prices(tickers: List[str], period: str | None = None,
-                    start: str | None = None, end: str | None = None
-                    ) -> Tuple[pd.DataFrame, float]:
-    """Descarga activos uno a uno y alinea fechas comunes para preservar correlaciones."""
-    label = f"{start} a {end or 'hoy'}" if start else (period or "5y")
+def _period_offset(period: str) -> pd.DateOffset | None:
+    """Convierte un periodo del CLI en un desplazamiento de calendario."""
+    if period == "max":
+        return None
+    if period.endswith("mo"):
+        return pd.DateOffset(months=int(period[:-2]))
+    if period.endswith("y"):
+        return pd.DateOffset(years=int(period[:-1]))
+    raise ValueError(f"Periodo no admitido: {period}")
+
+
+def _requested_window_start(
+    period: str | None, start: str | None, end: str | None
+) -> pd.Timestamp | None:
+    """Devuelve el primer día visible del análisis, no el del calentamiento."""
+    if start is not None:
+        return pd.Timestamp(start).normalize()
+    if period is None or period == "max":
+        return None
+    reference_end = (
+        pd.Timestamp(end).normalize()
+        if end is not None
+        else pd.Timestamp.today().normalize()
+    )
+    offset = _period_offset(period)
+    return reference_end - offset if offset is not None else None
+
+
+def download_prices(
+    tickers: List[str],
+    period: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+) -> Tuple[pd.DataFrame, float, Dict[str, pd.Series], pd.Timestamp | None]:
+    """Descarga precios de análisis y conserva histórico adicional para indicadores.
+
+    Monte Carlo recibe únicamente fechas comunes dentro de la ventana solicitada.
+    En paralelo, devolvemos cada serie individual con 400 días naturales extra
+    anteriores al comienzo visible. Esto permite calcular SMA200/RSI/MACD desde
+    el primer día analizado sin mezclar el calentamiento con las simulaciones.
+    """
+    effective_period = period or ("5y" if start is None else None)
+    window_start = _requested_window_start(effective_period, start, end)
+    label = f"{start} a {end or 'hoy'}" if start else (effective_period or "max")
     logging.info("Descargando precios ajustados: %s (%s)", ", ".join(tickers), label)
+
+    if window_start is not None:
+        # 400 días naturales suelen cubrir más de 200 sesiones bursátiles,
+        # incluso teniendo en cuenta fines de semana y festivos.
+        download_start = (window_start - pd.Timedelta(days=400)).strftime("%Y-%m-%d")
+        logging.info("Añadiendo histórico previo desde %s para calentar indicadores.", download_start)
+    else:
+        download_start = None
 
     downloaded: Dict[str, pd.Series] = {}
     failed = []
     for ticker in tickers:
         try:
-            downloaded[ticker] = _download_one_ticker(ticker, period, start, end)
+            if download_start is not None:
+                series = _download_one_ticker(ticker, start=download_start, end=end)
+            else:
+                series = _download_one_ticker(ticker, period=effective_period or "max", end=end)
+            downloaded[ticker] = series
         except Exception as exc:
             failed.append(f"{ticker}: {exc}")
             logging.error("%s", failed[-1])
@@ -153,11 +206,22 @@ def download_prices(tickers: List[str], period: str | None = None,
     if not downloaded:
         raise RuntimeError("No se pudo descargar ningún activo. " + " | ".join(failed))
 
+    # Conservamos las series individuales para indicadores: cada activo utiliza
+    # sus propias sesiones bursátiles, sin perder festivos de otros mercados.
+    indicator_histories = {ticker: series.copy() for ticker, series in downloaded.items()}
+
     # El bootstrap multivariante necesita observaciones simultáneas. No rellenamos
     # cierres ausentes artificialmente: usamos únicamente fechas comunes.
     prices = pd.concat(downloaded, axis=1).sort_index()
     prices.columns = list(downloaded.keys())
     prices = prices.replace([np.inf, -np.inf], np.nan).dropna(how="any")
+
+    # El calentamiento se excluye de las métricas históricas y Monte Carlo.
+    if window_start is not None:
+        prices = prices.loc[prices.index >= window_start]
+    if end is not None:
+        prices = prices.loc[prices.index <= pd.Timestamp(end).normalize()]
+
     if len(prices) < 16:
         raise RuntimeError(
             f"Solo hay {len(prices)} fechas comunes válidas; se necesitan al menos 16. "
@@ -180,7 +244,7 @@ def download_prices(tickers: List[str], period: str | None = None,
     except Exception as exc:
         logging.warning("No se pudo descargar EUR/USD: %s", exc)
 
-    return prices, eurusd
+    return prices, eurusd, indicator_histories, window_start
 
 
 def validate_dates(start: str | None, end: str | None) -> tuple[str | None, str | None]:
@@ -228,6 +292,98 @@ def calculate_metrics(prices: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]
             "observaciones_diarias": len(r),
         })
     return returns, pd.DataFrame(rows)
+
+
+def build_indicator_report(
+    histories: Dict[str, pd.Series],
+    start: pd.Timestamp | None,
+    end: str | None,
+) -> pd.DataFrame:
+    """Calcula indicadores por activo y devuelve solo el intervalo visible."""
+    reports = []
+    end_timestamp = pd.Timestamp(end).normalize() if end is not None else None
+
+    for ticker, history in histories.items():
+        indicators = calculate_indicators(history)
+        if start is not None:
+            indicators = indicators.loc[indicators.index >= start]
+        if end_timestamp is not None:
+            indicators = indicators.loc[indicators.index <= end_timestamp]
+        if indicators.empty:
+            continue
+        indicators.insert(0, "ticker", ticker)
+        indicators.index.name = "fecha"
+        reports.append(indicators.reset_index())
+
+    if not reports:
+        return pd.DataFrame(
+            columns=[
+                "fecha", "ticker", "close", "sma_50", "sma_200", "rsi_14",
+                "macd", "macd_signal", "macd_histogram", "volatility_20d_ann_pct",
+            ]
+        )
+
+    return pd.concat(reports, ignore_index=True).sort_values(
+        ["ticker", "fecha"]
+    ).reset_index(drop=True)
+
+
+def save_indicator_plots(indicators: pd.DataFrame, output: Path) -> None:
+    """Guarda un gráfico de cuatro paneles por activo."""
+    if indicators.empty:
+        logging.warning("No hay indicadores que representar.")
+        return
+
+    output.mkdir(parents=True, exist_ok=True)
+    for ticker, ticker_data in indicators.groupby("ticker", sort=True):
+        frame = ticker_data.sort_values("fecha").set_index("fecha")
+        fig, axes = plt.subplots(
+            4, 1, figsize=(14, 13), sharex=True,
+            gridspec_kw={"height_ratios": [2.4, 1.1, 1.4, 1.1]},
+        )
+
+        # Panel 1: precio y medias móviles.
+        axes[0].plot(frame.index, frame["close"], label="Cierre ajustado", linewidth=1.3)
+        axes[0].plot(frame.index, frame["sma_50"], label="SMA 50", linewidth=1.1)
+        axes[0].plot(frame.index, frame["sma_200"], label="SMA 200", linewidth=1.1)
+        axes[0].set_title(f"{ticker} · Indicadores técnicos")
+        axes[0].set_ylabel("Precio (USD)")
+        axes[0].legend(loc="best")
+        axes[0].grid(alpha=0.25)
+
+        # Panel 2: RSI con referencias habituales 30 y 70.
+        axes[1].plot(frame.index, frame["rsi_14"], label="RSI (14)", linewidth=1.1)
+        axes[1].axhline(70, linestyle="--", linewidth=0.9, alpha=0.7)
+        axes[1].axhline(30, linestyle="--", linewidth=0.9, alpha=0.7)
+        axes[1].set_ylim(0, 100)
+        axes[1].set_ylabel("RSI")
+        axes[1].grid(alpha=0.25)
+
+        # Panel 3: MACD, línea de señal e histograma.
+        axes[2].bar(
+            frame.index, frame["macd_histogram"], width=0.8,
+            alpha=0.3, label="Histograma",
+        )
+        axes[2].plot(frame.index, frame["macd"], label="MACD", linewidth=1.1)
+        axes[2].plot(frame.index, frame["macd_signal"], label="Señal", linewidth=1.1)
+        axes[2].axhline(0, linewidth=0.8, alpha=0.6)
+        axes[2].set_ylabel("MACD")
+        axes[2].legend(loc="best")
+        axes[2].grid(alpha=0.25)
+
+        # Panel 4: volatilidad realizada móvil anualizada.
+        axes[3].plot(
+            frame.index, frame["volatility_20d_ann_pct"],
+            label="Volatilidad 20 sesiones", linewidth=1.1,
+        )
+        axes[3].set_ylabel("Volatilidad (%)")
+        axes[3].set_xlabel("Fecha")
+        axes[3].grid(alpha=0.25)
+
+        fig.tight_layout()
+        safe_ticker = str(ticker).replace("/", "_").replace("\\", "_").replace(".", "_")
+        fig.savefig(output / f"06_indicadores_tecnicos_{safe_ticker}.png", dpi=160)
+        plt.close(fig)
 
 
 def fee_usd(fee_eur: float, eurusd: float) -> float:
@@ -484,7 +640,9 @@ def main():
     if not tickers:
         raise SystemExit("Debes indicar al menos un ticker.")
 
-    prices, downloaded_fx = download_prices(tickers, period=period, start=start, end=end)
+    prices, downloaded_fx, indicator_histories, indicator_start = download_prices(
+        tickers, period=period, start=start, end=end
+    )
     eurusd = args.eurusd if args.eurusd is not None else downloaded_fx
     if not np.isfinite(eurusd) or eurusd <= 0:
         raise RuntimeError(
@@ -507,6 +665,26 @@ def main():
     prices.to_csv(args.output / "precios_ajustados.csv")
     returns.to_csv(args.output / "rendimientos_diarios.csv")
     historical_metrics.to_csv(args.output / "metricas_historicas.csv", index=False)
+
+    technical_indicators = build_indicator_report(
+        indicator_histories, indicator_start, end
+    )
+    if technical_indicators.empty:
+        logging.warning("No se han podido generar indicadores técnicos.")
+    else:
+        technical_indicators.to_csv(
+            args.output / "indicadores_tecnicos.csv", index=False
+        )
+        latest_indicators = (
+            technical_indicators.sort_values("fecha")
+            .groupby("ticker", as_index=False, sort=False)
+            .tail(1)
+            .sort_values("ticker")
+        )
+        latest_indicators.to_csv(
+            args.output / "resumen_indicadores.csv", index=False
+        )
+        save_indicator_plots(technical_indicators, args.output)
 
     logging.info("EUR/USD usado: %.5f USD por EUR", eurusd)
     logging.info("Comisión por lado: $%.4f; ida y vuelta: $%.4f",
@@ -556,11 +734,19 @@ def main():
     print(f"Observaciones comunes: {len(returns)}")
     print("\n=== MÉTRICAS HISTÓRICAS ===")
     print(historical_metrics.round(3).to_string(index=False))
+    if not technical_indicators.empty:
+        print("\n=== ÚLTIMOS INDICADORES TÉCNICOS ===")
+        indicator_columns = [
+            "ticker", "fecha", "close", "sma_50", "sma_200", "rsi_14",
+            "macd", "macd_signal", "macd_histogram",
+            "volatility_20d_ann_pct",
+        ]
+        print(latest_indicators[indicator_columns].round(3).to_string(index=False))
     print("\n=== MONTE CARLO (primeras filas) ===")
     print(mc_results.head(12).round(3).to_string(index=False))
     print(f"\nResultados guardados en: {args.output.resolve()}")
-    print("* No incluye impuestos, spread, slippage ni otros costes del bróker.*")
-    print("Las simulaciones son escenarios basados en datos pasados.")
+    print("Nota: no incluye impuestos, spread, slippage ni otros costes del bróker.")
+    print("Las simulaciones son escenarios basados en datos pasados, no predicciones garantizadas.")
 
 
 if __name__ == "__main__":
