@@ -100,6 +100,7 @@ HELP = {
         "histogram_bins": "Número de barras del histograma de resultados.",
     },
     "portfolio": {
+        "capital": "Dinero disponible para invertir. Los importes se expresan en la misma moneda elegida por ti.",
         "objective": "Max_sharpe busca mayor retorno ajustado por riesgo. Min_vol busca menor volatilidad.",
         "min_weight": "Peso mínimo de cada activo. 0.1 significa 10 %.",
         "max_weight": "Peso máximo de cada activo. 0.5 significa 50 %.",

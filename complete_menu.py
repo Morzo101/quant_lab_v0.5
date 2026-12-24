@@ -52,6 +52,10 @@ def configure(only=None):
                             config[module]["seed"] = ask_int("Semilla", 42, 0)
                         elif module == "backtest":
                             config[module]["capital"] = ask_float("Capital inicial por activo", 10000.0)
+                            config[module]["strategies"] = ["buy_hold", "sma", "rsi", "macd",
+                                                            "momentum", "mean_reversion", "breakout", "combined"]
+                            config["advanced"]["train"] = ask_int("Sesiones de entrenamiento del laboratorio", 504, 20)
+                            config["advanced"]["test"] = ask_int("Sesiones de prueba por tramo", 63, 2)
                         elif module == "portfolio":
                             objective = input("Objetivo 1) Máximo Sharpe  2) Mínima volatilidad [1]: ").strip()
                             config[module]["objective"] = "min_vol" if objective == "2" else "max_sharpe"

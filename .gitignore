@@ -9,3 +9,5 @@ examples/demo_data/
 .venv.backup-*
 
 .venv/
+
+results_monitor/

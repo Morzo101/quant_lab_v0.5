@@ -275,6 +275,8 @@ def show_menu() -> None:
     print("  1. Análisis completo")
     print("  2. Análisis individual")
     print("  3. Configuración avanzada")
+    print("  4. Laboratorio de estrategias")
+    print("  5. Monitor continuo profundo 24/7")
     print("  0. Salir")
     print("-" * 60)
 
@@ -293,6 +295,19 @@ def main() -> None:
                 individual_analysis()
             elif choice == "3":
                 configure()
+            elif choice == "4":
+                configure("backtest")
+            elif choice == "5":
+                print("Perfil 1) Conservador  2) Moderado  3) Agresivo")
+                risk = {"1": "conservador", "2": "moderado", "3": "agresivo"}.get(
+                    input("Perfil [1]: ").strip() or "1")
+                if risk is None:
+                    print("Perfil no válido.")
+                    continue
+                capital = ask_float("Capital de referencia", 10000.0, 0.01)
+                print("El monitor continuará hasta Ctrl+C. Cada ciclo puede durar bastante.")
+                if confirm_run():
+                    run_script("market_monitor.py", ["--deep", "--risk", risk, "--capital", str(capital)])
             elif choice == "0":
                 print("\nCerrando Quant Lab.")
                 return

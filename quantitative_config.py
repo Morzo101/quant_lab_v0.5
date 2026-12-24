@@ -36,7 +36,7 @@ DEFAULT_CONFIG = {
                     "horizons": [21, 63, 252], "seed": 42, "chunk_size": 500,
                     "confidence": 0.95, "block_size": 1, "student_df": 5.0,
                     "weights": [], "histogram_bins": 40},
-    "portfolio": {"objective": "max_sharpe", "min_weight": 0.0, "max_weight": 1.0,
+    "portfolio": {"objective": "max_sharpe", "capital": 10000.0, "min_weight": 0.0, "max_weight": 1.0,
                   "frontier_points": 20, "risk_free_rate": 0.0},
     "advanced": {"model": "walk_forward", "train": 504, "test": 63,
                  "fast_windows": [10, 20], "slow_windows": [50, 100]},
@@ -233,6 +233,7 @@ def validate_config(c: dict) -> None:
     number(c["technical"]["regime_vol_threshold"], "regime_vol_threshold", 0)
     number(c["historical"]["risk_free_rate"], "historical.risk_free_rate")
     p = c["portfolio"]
+    number(p["capital"], "portfolio.capital", 0.01)
     if p["objective"] not in ("max_sharpe", "min_vol"):
         raise ValueError("Objetivo de cartera no válido.")
     number(p["min_weight"], "min_weight", 0, 1)

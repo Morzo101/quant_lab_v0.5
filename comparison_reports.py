@@ -106,7 +106,7 @@ def ticker_table(name: str, frame: pd.DataFrame, ticker: str, tickers: list[str]
         if column in frame.columns:
             selected = frame.loc[frame[column] == ticker]
             return selected if not selected.empty else None
-    if name == "portfolio_pesos" and ticker in frame.index:
+    if name in ("portfolio_pesos", "portfolio_recomendacion", "portfolio_activos") and ticker in frame.index:
         return frame.loc[[ticker]]
     if name in ("historical_rendimientos", "historical_distribucion") and ticker in frame.columns:
         return frame[[ticker]]
@@ -147,7 +147,7 @@ def comparison_sections(tickers: list[str], tables: dict) -> str:
     return "".join(sections)
 
 
-def write_comparison_reports(folder: Path, data: dict, tables: dict, config: dict) -> None:
+def write_comparison_reports(folder: Path, data: dict, tables: dict, config: dict, images=None) -> None:
     tickers = config["data"]["tickers"]
     days = config["historical"]["trading_days"]
     ticker_dir, pair_dir = folder / "tickers", folder / "pairs"
@@ -205,14 +205,26 @@ def write_comparison_reports(folder: Path, data: dict, tables: dict, config: dic
                 other = b if t == a else a
                 body += f"<li>{link('../' + path, 'Comparar con ' + other)}</li>"
         body += "</ul></section>"
+        pending = list((images or {}).get(t, []))
         for name, frame in tables.items():
             selected = ticker_table(name, frame, t, tickers)
             if selected is None or selected.empty:
                 continue
+            for filename, title in pending[:]:
+                module = filename.split("_")[0]
+                target = ("monte_carlo_resumen" if module == "mc" else
+                          "backtest_resumen" if module == "backtest" else "technical_" + t)
+                if name == target:
+                    body += (f'<section><h2>{esc(title)}</h2><img alt="{esc(title)}" '
+                             f'src="../{esc(quote(filename))}"></section>')
+                    pending.remove((filename, title))
             preview = selected.tail(40) if len(selected) > 40 and isinstance(selected.index, pd.DatetimeIndex) else selected
             body += (f"<section><h2>{esc(name)}</h2><p>" +
                      link("../" + name + ".csv", "CSV completo del módulo") + "</p>" +
                      table_html(preview) + "</section>")
+        for filename, title in pending:
+            body += (f'<section><h2>{esc(title)}</h2><img alt="{esc(title)}" '
+                     f'src="../{esc(quote(filename))}"></section>')
         body += "<!-- STUDIES_START --><!-- STUDIES_END -->"
         (folder / paths[t]).write_text(page(f"Análisis de {t}", body), encoding="utf-8")
     nav = link("report.html", "Informe completo")
@@ -238,7 +250,23 @@ def write_comparison_reports(folder: Path, data: dict, tables: dict, config: dic
         a, b = row["activo_1"], row["activo_2"]
         matrix.loc[a, b] = matrix.loc[b, a] = row.get("correlacion", np.nan)
     body += table_html(matrix, len(tickers)) + "</section>"
-    for key, title in (("fundamental_resumen", "Fundamentales"), ("portfolio_pesos", "Pesos de cartera"),
+    if "portfolio_recomendacion" in tables:
+        objective = "Máximo Sharpe" if config["portfolio"]["objective"] == "max_sharpe" else "Mínima volatilidad"
+        capital = config["portfolio"]["capital"]
+        body += (f"<section><h2>Asignación propuesta</h2><p>Capital total {capital:,.2f} · "
+                 f"Objetivo {objective}</p>" + table_html(tables["portfolio_recomendacion"],
+                                                          len(tables["portfolio_recomendacion"])) +
+                 "<p class='note'>Los importes usan la moneda del capital introducido. "
+                 "La propuesta depende de retornos y covarianzas históricos. No garantiza ganancias "
+                 "ni evita pérdidas. No incluye impuestos, comisiones ni conversión de divisas.</p>")
+        for filename, title in (("portfolio.png", "Frontera eficiente"),
+                                ("portfolio_allocations.png", "Comparación de asignaciones"),
+                                ("portfolio_correlation.png", "Matriz de correlaciones")):
+            if (folder / filename).exists():
+                body += f'<h3>{title}</h3><img alt="{title}" src="{filename}">'
+        body += "</section>"
+    for key, title in (("portfolio_activos", "Activos ordenados por Sharpe histórico"),
+                       ("fundamental_resumen", "Fundamentales"), ("portfolio_pesos", "Pesos de cartera"),
                        ("portfolio_metricas", "Asignaciones de cartera")):
         if key in tables:
             body += f"<section><h2>{title}</h2>" + table_html(tables[key], len(tables[key])) + "</section>"

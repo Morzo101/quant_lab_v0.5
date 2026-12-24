@@ -146,13 +146,30 @@ def write_report(folder: Path, statuses: dict, tables: dict, config: dict,
               html.escape(json.dumps(statuses, ensure_ascii=False, indent=2)) + "</pre>"]
     pieces.append("<h2>Datos utilizados</h2><pre>" +
                   html.escape(json.dumps(quality, ensure_ascii=False, indent=2)) + "</pre>")
+    pending = list(charts)
     for chart in charts:
+        if chart.startswith(("technical_chart_", "bollinger_chart_", "backtest_chart_", "mc_")):
+            continue
         pieces.append("<img alt='" + html.escape(chart, quote=True) + "' src='" +
                       html.escape(chart, quote=True) + "'>")
+        pending.remove(chart)
     for name, table in tables.items():
         pieces.append("<h2>" + html.escape(name) + "</h2><p><a href='" +
                       html.escape(name + ".csv", quote=True) + "'>CSV completo</a></p>")
+        for chart in pending[:]:
+            target = ("monte_carlo_resumen" if chart.startswith("mc_") else
+                      "backtest_resumen" if chart.startswith("backtest_chart_") else None)
+            if target is None and chart.startswith(("technical_chart_", "bollinger_chart_")):
+                index = int(Path(chart).stem.split("_")[-1]) - 1
+                target = "technical_" + config["data"]["tickers"][index]
+            if name == target:
+                pieces.append("<img alt='" + html.escape(chart, quote=True) + "' src='" +
+                              html.escape(chart, quote=True) + "'>")
+                pending.remove(chart)
         pieces.append(table.head(30).to_html(escape=True, float_format=lambda x: f"{x:.5g}"))
+    for chart in pending:
+        pieces.append("<img alt='" + html.escape(chart, quote=True) + "' src='" +
+                      html.escape(chart, quote=True) + "'>")
     pieces.append("<h2>Configuración</h2><pre>" +
                   html.escape(json.dumps(config, ensure_ascii=False, indent=2)) + "</pre></html>")
     (folder / "report.html").write_text("\n".join(pieces), encoding="utf-8")
@@ -182,6 +199,19 @@ def save_charts(folder: Path, common: pd.DataFrame, tables: dict) -> list[str]:
             ax.plot(valid["volatilidad"], valid["retorno"], marker=".")
             ax.set(xlabel="Volatilidad anual", ylabel="Retorno anual", title="Frontera eficiente")
             save(fig, "portfolio.png")
+    if "portfolio_pesos" in tables:
+        fig, ax = plt.subplots(figsize=(9, 4))
+        tables["portfolio_pesos"].mul(100).plot.bar(ax=ax, ylabel="Peso (%)",
+                                                    title="Comparación de asignaciones")
+        save(fig, "portfolio_allocations.png")
+    if "portfolio_correlacion" in tables:
+        matrix = tables["portfolio_correlacion"]
+        fig, ax = plt.subplots(figsize=(6, 5))
+        image = ax.imshow(matrix.to_numpy(), vmin=-1, vmax=1, cmap="coolwarm")
+        ax.set_xticks(range(len(matrix.columns)), matrix.columns, rotation=45, ha="right")
+        ax.set_yticks(range(len(matrix.index)), matrix.index)
+        fig.colorbar(image, ax=ax, label="Correlación")
+        save(fig, "portfolio_correlation.png")
     if "monte_carlo_histograma" in tables:
         hist = tables["monte_carlo_histograma"]
         first = hist.iloc[0]
@@ -324,6 +354,13 @@ def run(config: dict, data: dict[str, pd.DataFrame] | None = None, progress: boo
                         except ValueError as exc:
                             issues.append(f"{ticker}/{strategy}: {exc}")
                             rows.append({"ticker": ticker, "estrategia": strategy, "error": str(exc)})
+                    from strategy_lab import evaluate_lab
+                    try:
+                        lab = evaluate_lab(p, config[module], config["advanced"], days)
+                        for label, table in lab.items():
+                            outputs[f"{ticker}_laboratorio_{label}"] = table
+                    except ValueError as exc:
+                        outputs[f"{ticker}_laboratorio_aviso"] = pd.DataFrame([{"aviso": str(exc)}])
                 outputs = {"resumen": pd.DataFrame(rows), **outputs}
             elif module == "monte_carlo":
                 summary, histogram = engines.monte_carlo(module_common, config[module], include_histogram=True)
@@ -371,9 +408,15 @@ def run(config: dict, data: dict[str, pd.DataFrame] | None = None, progress: boo
     (folder / "status.json").write_text(json.dumps(statuses, ensure_ascii=False, indent=2), encoding="utf-8")
     save_config(replay, folder / "replay.json")
     charts = save_charts(folder, common, tables)
+    from report_charts import make_report_charts
+    mc_prices = None
+    if "monte_carlo_resumen" in tables:
+        mc_prices = select_window(common, config["monte_carlo"]["window"])
+    report_images = make_report_charts(folder, tables, config, mc_prices)
+    charts.extend(name for entries in report_images.values() for name, _ in entries)
     write_report(folder, statuses, tables, config, charts, quality)
     from comparison_reports import write_comparison_reports
-    write_comparison_reports(folder, data, tables, config)
+    write_comparison_reports(folder, data, tables, config, report_images)
     return folder
 
 

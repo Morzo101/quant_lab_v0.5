@@ -90,6 +90,9 @@ class QuantitativeTests(unittest.TestCase):
         w = result["pesos"]["objetivo"]
         self.assertAlmostEqual(w.sum(), 1)
         self.assertTrue(((w >= .2 - 1e-8) & (w <= .8 + 1e-8)).all())
+        self.assertAlmostEqual(result["recomendacion"]["importe"].sum(), c["capital"])
+        self.assertAlmostEqual(result["recomendacion"]["porcentaje"].sum(), 100)
+        self.assertIn("indice_diversificacion", result["metricas"])
         with self.assertRaises(ValueError):
             e.portfolio(self.prices, {**c, "max_weight": .4}, 252)
 

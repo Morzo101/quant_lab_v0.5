@@ -181,12 +181,20 @@ Cada ejecución crea una carpeta independiente en `results_complete/` con `repor
 
 Abre `comparison.html` en la carpeta de resultados para navegar sin conexión.
 
+Los informes individuales incluyen gráficos de medias, RSI, bandas de Bollinger y curvas de capital de las estrategias cuando se ejecutan esos módulos. Monte Carlo genera trayectorias ilustrativas por acción y modelo hasta el horizonte máximo configurado, junto con histogramas por horizonte. Las trayectorias usan una muestra reproducible con semilla independiente de las simulaciones de las métricas. Los gráficos también aparecen en el informe completo.
+
 - `tickers/` contiene un informe por símbolo con los resultados de sus módulos, gráficos y enlaces a los CSV.
 - `pairs/` contiene una comparación por cada pareja de símbolos, con precios normalizados, correlación, beta, error de seguimiento y resultados disponibles de estrategias, simulaciones y fundamentales.
 - `comparison.html` reúne los informes, la matriz de correlaciones y las asignaciones de cartera disponibles. `comparison_metrics.csv` y `pair_metrics.csv` permiten reutilizar los datos.
 - `report.html` conserva el informe completo de todos los módulos. Los estudios de profundidad añaden un resumen a cada informe individual y mantienen los resultados completos en sus archivos habituales.
 
 Se recomienda comparar entre 4 y 5 acciones para facilitar la lectura. Se admiten más y se genera una página por cada pareja sin duplicar el orden. Con 5 activos se generan 10 parejas y con 10 se generan 45. Las estadísticas de cada pareja usan sus sesiones comunes sin rellenar precios ausentes. Los resúmenes individuales pueden cubrir fechas distintas.
+
+### Propuesta de cartera
+
+En el menú de análisis completo se solicita el capital total. También puedes configurar `portfolio.capital` en el JSON. Por defecto se usan 10 000 unidades monetarias y el objetivo `max_sharpe`. El objetivo `min_vol` prioriza la menor volatilidad estimada. Los límites `min_weight` y `max_weight` controlan la concentración.
+
+La comparación general muestra el porcentaje y el importe propuestos por activo, las alternativas de mínima volatilidad y equiponderación, la frontera eficiente y las correlaciones. El ranking individual utiliza Sharpe histórico y la asignación considera además las correlaciones. Los importes se redondean a céntimos para sumar el capital indicado. Los resultados son estimaciones históricas, sin garantía de rentabilidad y sin costes, impuestos ni conversión de divisas.
 
 ### Módulos y parámetros
 
@@ -457,3 +465,44 @@ Si un directorio de resultados ya está versionado, añadirlo a `.gitignore` no 
 Yahoo Finance puede modificar, retrasar o retirar datos. Deben verificarse los símbolos, ajustes corporativos y calendarios. Las simulaciones no capturan necesariamente cambios estructurales ni eventos extremos. No se modelan impuestos ni liquidez de mercado. Los scripts anteriores al análisis completo tienen sus propios supuestos de costes.
 
 Antes de considerar una inversión hay que estudiar también la empresa, sus estados financieros, valoración, competidores, sector, riesgos y horizonte temporal. Quant Lab es una herramienta educativa y no asesoramiento financiero.
+
+### Monitor continuo de mercado estadounidense
+
+Instala las dependencias con `python -m pip install -r requirements.txt`.
+
+```bash
+python market_monitor.py --once
+python market_monitor.py --risk conservador
+python market_monitor.py --risk agresivo --open-minutes 15
+```
+
+El monitor se mantiene activo hasta pulsar Ctrl+C. Consulta el calendario regular estadounidense y se actualiza cada 15 minutos durante la sesión y cada hora fuera de ella, adelantando la siguiente consulta a la apertura si corresponde. El ordenador debe permanecer encendido y conectado. No envía órdenes.
+
+Selecciona hasta 50 valores del Nasdaq-100 y 50 del S&P 500 por capitalización, eliminando símbolos repetidos. Obtiene las listas de Wikipedia y las capitalizaciones de Yahoo Finance. La primera consulta puede ser lenta. Las listas se guardan durante 24 horas. Si faltan capitalizaciones, el informe indica que la selección es provisional. Las clases de acciones distintas conservan sus símbolos.
+
+El ranking combina momentum de 20 sesiones, volatilidad histórica, titulares recientes analizados con VADER en inglés y objetivos de precio de analistas cuando están disponibles. El perfil cambia la penalización por volatilidad. Las noticias y objetivos se almacenan hasta una hora. Los datos ausentes aportan cero a la puntuación y se muestran como ausentes. Los precios diarios pueden actualizarse con retraso durante la sesión. Las puntuaciones son heurísticas y no constituyen predicciones validadas.
+
+Abre `results_monitor/latest.html` para acceder al último informe. Cada ejecución conserva su HTML, gráfico, ranking CSV, noticias e incidencias. Para utilizar un universo verificado, pasa `--universe-file universo.json` con el formato `{"groups":{"nasdaq":["AAPL"],"sp500":["MSFT"]}}`. En ese caso se utilizan los símbolos del archivo.
+
+### Laboratorio de estrategias
+
+En el menú principal, la opción 4 ejecuta el laboratorio junto al backtest. El análisis completo también lo incluye cuando se selecciona el módulo `backtest`, incluido el perfil Simple.
+
+El laboratorio compara las estrategias configuradas con comisiones y deslizamiento. Selecciona por Sharpe en ventanas de entrenamiento y evalúa cada selección en el tramo posterior. Las ventanas se configuran mediante `advanced.train` y `advanced.test`. Los resultados incluyen candidatos en la reserva final, diferencias entre Sharpe de entrenamiento y prueba, tramos walk-forward y curva de capital. Cada tramo cierra la posición al finalizar e incorpora los costes de esa salida.
+
+Los módulos de cartera, factores, GARCH, regresión, aprendizaje automático, predicción de volatilidad y validación ya están disponibles en el perfil Simple del análisis completo y en el análisis individual. La detección CSCV de sobreajuste existente estudia combinaciones de medias móviles. El laboratorio utiliza las estrategias integradas y sus parámetros configurables, incluidas las combinaciones. Un histórico corto puede impedir completar las ventanas solicitadas. Una rentabilidad histórica positiva no garantiza resultados futuros.
+
+### Monitor profundo continuo
+
+Selecciona la opción 5 del menú principal. Elige el perfil de riesgo y el capital de referencia. También puedes iniciar el monitor directamente.
+
+```bash
+python market_monitor.py --deep --risk conservador --capital 10000
+python market_monitor.py --deep --once
+```
+
+Cada ciclo analiza hasta 50 valores del Nasdaq-100 y 50 del S&P 500 por capitalización, eliminando símbolos repetidos. Utiliza hasta cinco años de precios diarios, noticias y objetivos de analistas. Ejecuta indicadores técnicos, modelos factoriales frente a SPY, regresiones, GARCH, validación de volatilidad, aprendizaje automático, CSCV y el laboratorio walk-forward. El informe presenta el riesgo relativo, el retorno previsto a 21 sesiones, errores fuera de muestra e incidencias. Incluye una cartera ilustrativa de cinco valores y sus importes cuando la optimización es viable.
+
+Los ciclos pueden tardar minutos u horas según el equipo y las fuentes. Al terminar, espera hasta la siguiente actualización según el calendario de mercado. El equipo debe permanecer encendido y el proceso activo. Ctrl+C detiene el monitor. Los informes se guardan en `results_monitor/` y `latest.html` enlaza al último.
+
+Las previsiones son estimaciones experimentales. El ranking de riesgo mide riesgo relativo observado y el de potencial utiliza una previsión de retorno a 21 sesiones. Los resultados pueden fallar por cambios de mercado, datos incompletos y sesgo de supervivencia. Revisa las métricas fuera de muestra y los errores antes de tomar decisiones. No se envían órdenes.

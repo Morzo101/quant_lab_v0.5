@@ -7,7 +7,7 @@ from quantitative_config import DEPTHS, MODULES, save_config
 
 
 def full_analysis():
-    from menu import ask_int, ask_period, ask_tickers, confirm_run, run_script
+    from menu import ask_float, ask_int, ask_period, ask_tickers, confirm_run, run_script
 
     print("\nANÁLISIS COMPLETO")
     tickers = ask_tickers()
@@ -31,6 +31,7 @@ def full_analysis():
     base = {"data": {"tickers": tickers, "period": period}}
     config = profile_config(profile, seed, base=None)
     config["data"].update(base["data"])
+    config["portfolio"]["capital"] = ask_float("Capital total para la cartera", 10000.0, 0.01)
     print(f"\nPerfil {PROFILES[profile]['label']} · Semilla {seed} · {len(MODULES)} módulos")
     if PROFILES[profile]["minutes"]:
         print("El tiempo es orientativo. Los estudios se detienen al alcanzar el presupuesto entre experimentos.")

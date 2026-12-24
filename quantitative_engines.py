@@ -340,11 +340,35 @@ def portfolio(prices: pd.DataFrame, c: dict, days: int) -> dict[str, pd.DataFram
     equal = np.full(n, 1 / n)
     allocations = pd.DataFrame({"objetivo": best, "min_vol": minimum, "equiponderada": equal},
                                index=prices.columns)
+    individual_vol = r.std(ddof=1).to_numpy() * np.sqrt(days)
+    individual_sharpe = np.divide(mu - rf, individual_vol,
+                                  out=np.full(n, np.nan), where=individual_vol > 1e-12)
+    individual = pd.DataFrame({"retorno_anual_estimado": mu, "volatilidad_anual": individual_vol,
+                               "sharpe_estimado": individual_sharpe}, index=prices.columns)
+    individual.index.name = "ticker"
+    individual = individual.sort_values("sharpe_estimado", ascending=False, na_position="last")
+    capital = c.get("capital", 10000.0)
+    def amounts(weights):
+        cents = int(round(capital * 100))
+        normalized = np.maximum(weights, 0)
+        normalized = normalized / normalized.sum()
+        raw = normalized * cents
+        whole = np.floor(raw).astype(np.int64)
+        remainder = cents - int(whole.sum())
+        whole[np.argsort(-(raw - whole), kind="stable")[:remainder]] += 1
+        return whole / 100
+    recommendation = pd.DataFrame({"peso_recomendado": best, "porcentaje": best * 100,
+                                    "importe": amounts(best),
+                                    "importe_min_vol": amounts(minimum),
+                                    "importe_equiponderado": amounts(equal)}, index=prices.columns)
+    recommendation.index.name = "ticker"
     metrics = []
     for name in allocations:
         w = allocations[name].to_numpy()
         metrics.append({"asignacion": name, "retorno_anual": w @ mu,
                         "volatilidad_anual": volatility(w), "sharpe": sharpe(w),
+                        "indice_diversificacion": (w @ individual_vol) / volatility(w)
+                        if volatility(w) > 1e-12 else np.nan,
                         "numero_efectivo_activos": 1 / (w @ w)})
     max_return = solve(lambda w: -float(w @ mu))
     frontier = []
@@ -357,7 +381,8 @@ def portfolio(prices: pd.DataFrame, c: dict, days: int) -> dict[str, pd.DataFram
                              **dict(zip(prices.columns, w))})
         except ValueError as exc:
             frontier.append({"retorno_objetivo": target, "estado": str(exc)})
-    return {"pesos": allocations, "metricas": pd.DataFrame(metrics),
+    return {"pesos": allocations, "recomendacion": recommendation, "activos": individual,
+            "metricas": pd.DataFrame(metrics),
             "frontera": pd.DataFrame(frontier), "correlacion": r.corr()}
 
 
