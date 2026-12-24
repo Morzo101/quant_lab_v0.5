@@ -202,7 +202,7 @@ def _save_comparison_plot(
 
 def run_analysis(args: argparse.Namespace) -> None:
     # Importación local: permite probar el motor matemático sin cargar yfinance.
-    from main import download_prices, fee_usd, validate_dates
+    from market_analysis import download_prices, fee_usd, validate_dates
 
     start, end = validate_dates(args.start, args.end)
     if start and args.period:

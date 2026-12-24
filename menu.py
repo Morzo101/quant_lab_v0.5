@@ -187,7 +187,7 @@ def market_analysis() -> None:
     print(f"  Capital por activo: {capital} USD | Comisión: {fee} EUR")
     print(f"  Salida: {output}")
     if confirm_run():
-        run_script("main.py", args)
+        run_script("market_analysis.py", args)
     else:
         print("Análisis cancelado.")
 

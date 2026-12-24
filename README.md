@@ -6,7 +6,8 @@ Laboratorio personal de análisis cuantitativo de acciones con Python. El objeti
 
 | Módulo | Qué hace | Estado |
 |---|---|---|
-| `main.py` | Análisis histórico multiactivo, riesgo, indicadores y simulaciones Monte Carlo | Disponible |
+| `main.py` | Punto de entrada principal: inicia el menú interactivo | Disponible |
+| `market_analysis.py` | Análisis histórico multiactivo, riesgo, indicadores y simulaciones Monte Carlo | Disponible |
 | `backtesting.py` | Backtesting histórico de compra y mantenimiento (*buy-and-hold*) | Disponible |
 | `strategy_backtesting.py` | Estrategia de cruce de medias móviles SMA frente a Buy & Hold | Disponible |
 | `menu.py` | Menú interactivo para ejecutar los módulos sin memorizar comandos | Disponible |
@@ -55,16 +56,17 @@ Si PowerShell bloquea la activación del entorno virtual, se puede ejecutar Pyth
 
 ```text
 .
-├── main.py                       # Análisis histórico, riesgo, indicadores y Monte Carlo
+├── main.py                       # Punto de entrada principal: abre el menú
+├── menu.py                       # Lógica del menú interactivo
+├── market_analysis.py            # Análisis histórico, riesgo, indicadores y Monte Carlo
 ├── indicators.py                 # Cálculos de RSI, MACD, SMA y volatilidad móvil
 ├── backtesting.py                # Backtesting buy-and-hold
 ├── strategy_backtesting.py       # Backtesting SMA long/cash frente a buy-and-hold
-├── menu.py                       # Menú interactivo
 ├── test_indicators.py            # Pruebas unitarias de indicadores
 ├── test_strategy_backtesting.py  # Pruebas del motor de estrategias
 ├── requirements.txt              # Dependencias
 ├── README.md
-├── results/                      # Salidas de main.py (no se versionan)
+├── results/                      # Salidas de market_analysis.py (no se versionan)
 ├── results_backtest/             # Salidas de backtesting.py (no se versionan)
 └── results_strategy/             # Salidas de strategy_backtesting.py (no se versionan)
 ```
@@ -76,10 +78,10 @@ Los directorios de resultados se crean automáticamente al ejecutar cada módulo
 La forma más sencilla de utilizar el proyecto:
 
 ```bash
-python menu.py
+python main.py
 ```
 
-El menú solicita tickers, periodo, capital, comisiones y demás parámetros. Pulsar **Enter** conserva el valor predeterminado que aparece entre corchetes.
+Este es el comando recomendado para el usuario: `main.py` abre el menú principal y permite volver a elegir una función después de cada ejecución. También se puede iniciar directamente con `python menu.py`. El menú solicita tickers, periodo, capital, comisiones y demás parámetros. Pulsar **Enter** conserva el valor predeterminado que aparece entre corchetes.
 
 | Opción | Función |
 |---|---|
@@ -91,19 +93,23 @@ El menú solicita tickers, periodo, capital, comisiones y demás parámetros. Pu
 | 6 | Análisis cuantitativo completo / Deep Research — futuro |
 | 0 | Salir |
 
-El menú ejecuta los scripts con el mismo intérprete de Python con el que se ha iniciado `menu.py`. Por tanto, si el entorno `.venv` está activo, los módulos también utilizarán sus dependencias.
+Para automatización o uso avanzado también se pueden ejecutar directamente los módulos, como se explica en las secciones siguientes.
 
-## 1. Análisis de mercado: `main.py`
+El menú ejecuta los módulos de análisis como procesos independientes con el mismo intérprete de Python con el que se ha iniciado Quant Lab. Por tanto, si el entorno `.venv` está activo, todos los módulos utilizarán sus dependencias. `main.py` es únicamente el lanzador; `menu.py` contiene la interfaz interactiva.
+
+## 1. Análisis de mercado: `market_analysis.py`
+
+El análisis de mercado se puede ejecutar desde la opción 1 del menú o directamente desde la terminal.
 
 Ejemplos:
 
 ```bash
-python main.py --help
-python main.py
-python main.py --tickers AAPL NVDA PLTR --period 1y --sims 10000
-python main.py --tickers NVDA --period 5y --sims 50000
-python main.py --tickers AAPL --start 2025-01-01 --end 2025-12-31
-python main.py --tickers AAPL NVDA --period 3mo --methods gbm --horizons 1 3 6 --output results_3mo
+python market_analysis.py --help
+python market_analysis.py
+python market_analysis.py --tickers AAPL NVDA PLTR --period 1y --sims 10000
+python market_analysis.py --tickers NVDA --period 5y --sims 50000
+python market_analysis.py --tickers AAPL --start 2025-01-01 --end 2025-12-31
+python market_analysis.py --tickers AAPL NVDA --period 3mo --methods gbm --horizons 1 3 6 --output results_3mo
 ```
 
 No se debe combinar `--period` con `--start`. Las fechas se expresan como `YYYY-MM-DD`; la fecha final indicada se trata como inclusiva. Si no se indica periodo ni fecha inicial, se utiliza un histórico de cinco años.
@@ -145,7 +151,7 @@ No se debe combinar `--period` con `--start`. Las fechas se expresan como `YYYY-
 - **MACD 12/26/9:** diferencia entre EMA 12 y EMA 26, línea de señal EMA 9 e histograma.
 - **Volatilidad 20:** desviación típica de los rendimientos logarítmicos de 20 sesiones, anualizada con raíz de 252.
 
-Para calcular los indicadores, `main.py` descarga hasta 400 días naturales anteriores al comienzo del periodo visible. Ese histórico adicional sirve de calentamiento y no se incorpora a las métricas históricas ni a Monte Carlo. Si no hay datos suficientes, los valores iniciales quedan como `NaN`.
+Para calcular los indicadores, `market_analysis.py` descarga hasta 400 días naturales anteriores al comienzo del periodo visible. Ese histórico adicional sirve de calentamiento y no se incorpora a las métricas históricas ni a Monte Carlo. Si no hay datos suficientes, los valores iniciales quedan como `NaN`.
 
 ### Simulación Monte Carlo
 
@@ -154,7 +160,7 @@ Para calcular los indicadores, `main.py` descarga hasta 400 días naturales ante
 
 Los resultados incluyen rentabilidades netas simuladas, mediana, media, probabilidad de pérdida, percentiles 5 y 95, VaR 95 y CVaR 95. Las simulaciones son escenarios condicionados por los supuestos y datos utilizados; no son predicciones garantizadas. Aumentar el número de simulaciones reduce el error de muestreo, pero no corrige un modelo inadecuado ni elimina la incertidumbre.
 
-### Archivos generados por `main.py`
+### Archivos generados por `market_analysis.py`
 
 En `results/` o en la carpeta indicada por `--output`:
 
@@ -221,7 +227,7 @@ python strategy_backtesting.py --tickers AAPL --period 5y --capital-usd 1000 --f
 | Argumento | Predeterminado | Descripción |
 |---|---:|---|
 | `--tickers` | AAPL ORCL PLTR UBS | Activos que se analizarán |
-| `--period` | 5y efectivo | Periodo histórico, con las opciones indicadas en `main.py` |
+| `--period` | 5y efectivo | Periodo histórico, con las opciones indicadas en `market_analysis.py` |
 | `--start`, `--end` | — | Fechas personalizadas; no combinar con `--period` |
 | `--fast-window` | 50 | Número de cierres de la SMA rápida |
 | `--slow-window` | 200 | Número de cierres de la SMA lenta; debe ser mayor que la rápida |
@@ -247,7 +253,7 @@ Las métricas incluyen capital final, rentabilidad neta y anualizada, volatilida
 Ejecutar desde la raíz del proyecto y con el entorno virtual activado:
 
 ```bash
-python -m py_compile main.py indicators.py backtesting.py strategy_backtesting.py menu.py
+python -m py_compile main.py menu.py market_analysis.py indicators.py backtesting.py strategy_backtesting.py
 python -m unittest discover -v
 ```
 
@@ -262,7 +268,7 @@ Comandos habituales:
 ```bash
 git status
 git diff
-git add README.md .gitignore menu.py strategy_backtesting.py test_strategy_backtesting.py
+git add README.md .gitignore main.py menu.py market_analysis.py strategy_backtesting.py test_strategy_backtesting.py
 git commit -m "Add SMA strategy backtesting and interactive menu"
 git push
 ```

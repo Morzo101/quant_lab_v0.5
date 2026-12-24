@@ -4,9 +4,6 @@ Quant Lab multiactivo: AAPL, ORCL, PLTR y UBS (por defecto) se pueden añadir m�
 Datos ajustados descargados mediante yfinance. Modelos GBM y bootstrap histórico
 multivariante (muestreo de filas sincronizadas para preservar correlaciones).
 
-IMPORTANTE:
-- Los resultados dependen del periodo histórico y de los supuestos del modelo.
-- No incluye impuestos, spread, slippage ni posibles comisiones de cambio que varian en función bróker.
 """
 
 from __future__ import annotations
