@@ -269,65 +269,38 @@ def strategy_backtest() -> None:
 
 
 def show_menu() -> None:
-    print("\n" + "=" * 68)
-    print("                            QUANT LAB")
-    print("                 QUANTITATIVE RESEARCH PLATFORM")
-    print("=" * 68)
-    print("\n  FUNCIONES DISPONIBLES")
-    print("  1. Análisis de mercado: riesgo, indicadores y Monte Carlo")
-    print("  2. Backtesting histórico: Buy & Hold")
-    print("  3. Backtesting de estrategia: cruce SMA vs Buy & Hold")
-    print("\n  EN LA HOJA DE RUTA")
-    print("  4. Análisis fundamental                         [FUTURO]")
-    print("  5. Optimización de carteras                     [FUTURO]")
-    print("  6. Análisis cuantitativo completo               [DEEP RESEARCH · FUTURO]")
-    print("\n  0. Salir")
-    print("-" * 68)
-
-
-def show_deep_research_roadmap() -> None:
-    print("\n" + "=" * 68)
-    print("ANÁLISIS CUANTITATIVO COMPLETO · DEEP RESEARCH")
-    print("=" * 68)
-    print("Será un flujo de investigación exhaustivo, no una simple simulación más larga.")
-    print("Bloques previstos:")
-    print("  • Validación, limpieza y trazabilidad de datos y eventos corporativos")
-    print("  • Estadística descriptiva, riesgo, correlaciones y regímenes de mercado")
-    print("  • Análisis fundamental, valoración y comparación sectorial")
-    print("  • Indicadores y estrategias técnicas con costes realistas")
-    print("  • Monte Carlo intensivo, sensibilidad y escenarios adversos")
-    print("  • Backtesting con validación walk-forward y pruebas fuera de muestra")
-    print("  • Optimización de cartera, restricciones y control del riesgo")
-    print("  • Stress tests, robustez, benchmark y detección de sobreajuste")
-    print("  • Informe reproducible con datos, parámetros, tablas y gráficos")
-    print("\nEsta opción todavía no ejecuta cálculos. Se construirá por módulos validados.")
-    print("Más CPU/RAM no garantiza un análisis mejor: importan los datos y la metodología.")
-    input("\nPulsa Enter para volver al menú...")
+    print("\n" + "=" * 60)
+    print("                         QUANT LAB")
+    print("=" * 60)
+    print("  1. Análisis completo")
+    print("  2. Análisis individual")
+    print("  3. Configuración avanzada")
+    print("  0. Salir")
+    print("-" * 60)
 
 
 def main() -> None:
-    actions = {
-        "1": market_analysis,
-        "2": buy_and_hold_backtest,
-        "3": strategy_backtest,
-    }
+    from simple_menu import full_analysis, individual_analysis
+    from complete_menu import configure
+
     while True:
         show_menu()
-        choice = input("Selecciona una opción: ").strip()
-        if choice in actions:
-            actions[choice]()
-        elif choice in ("4", "5"):
-            feature = "análisis fundamental" if choice == "4" else "optimización de carteras"
-            print(f"\nEl módulo de {feature} todavía no está implementado.")
-            input("Pulsa Enter para volver al menú...")
-        elif choice == "6":
-            show_deep_research_roadmap()
-        elif choice == "0":
+        try:
+            choice = input("Selecciona una opción: ").strip()
+            if choice == "1":
+                full_analysis()
+            elif choice == "2":
+                individual_analysis()
+            elif choice == "3":
+                configure()
+            elif choice == "0":
+                print("\nCerrando Quant Lab.")
+                return
+            else:
+                print("Opción no válida.")
+        except (EOFError, KeyboardInterrupt):
             print("\nCerrando Quant Lab.")
-            break
-        else:
-            print("\nOpción no válida.")
-            input("Pulsa Enter para continuar...")
+            return
 
 
 if __name__ == "__main__":

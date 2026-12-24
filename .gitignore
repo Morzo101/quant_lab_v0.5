@@ -1,2 +1,11 @@
 __pycache__/indicators.cpython-314.pyc
 __pycache__/main.cpython-314.pyc
+__pycache__/
+*.pyc
+results_complete/
+
+examples/demo_data/
+
+.venv.backup-*
+
+.venv/

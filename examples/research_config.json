@@ -1,0 +1,167 @@
+{
+  "level": "research",
+  "data": {
+    "source": "csv",
+    "path": "examples/demo_data",
+    "tickers": [
+      "AAA",
+      "BBB"
+    ],
+    "period": "max"
+  },
+  "modules": [
+    "historical",
+    "technical",
+    "fundamental",
+    "backtest",
+    "monte_carlo",
+    "portfolio",
+    "advanced",
+    "factor",
+    "regression",
+    "garch",
+    "machine_learning",
+    "volatility_forecast",
+    "validation"
+  ],
+  "fundamental": {
+    "assets": {
+      "AAA": {
+        "eps": 5,
+        "eps_growth": 0.08,
+        "book_value_per_share": 35,
+        "enterprise_value": 1200,
+        "ebitda": 150,
+        "net_income": 100,
+        "equity": 500,
+        "nopat": 115,
+        "invested_capital": 700,
+        "revenue": 800,
+        "previous_revenue": 740,
+        "gross_profit": 340,
+        "operating_income": 140,
+        "debt": 250,
+        "cash": 100,
+        "current_assets": 250,
+        "current_liabilities": 150,
+        "free_cash_flow": 90,
+        "net_debt": 150,
+        "shares": 20,
+        "dividend_per_share": 1.2
+      },
+      "BBB": {
+        "eps": 4,
+        "eps_growth": 0.04,
+        "book_value_per_share": 30,
+        "enterprise_value": 900,
+        "ebitda": 110,
+        "net_income": 70,
+        "equity": 420,
+        "nopat": 85,
+        "invested_capital": 550,
+        "revenue": 620,
+        "previous_revenue": 590,
+        "gross_profit": 250,
+        "operating_income": 100,
+        "debt": 160,
+        "cash": 70,
+        "current_assets": 190,
+        "current_liabilities": 110,
+        "free_cash_flow": 65,
+        "net_debt": 90,
+        "shares": 18,
+        "dividend_per_share": 1
+      }
+    },
+    "dcf": {
+      "growth": 0.05,
+      "wacc": 0.1,
+      "terminal_growth": 0.02,
+      "horizon": 5
+    }
+  },
+  "backtest": {
+    "strategies": [
+      "buy_hold",
+      "sma",
+      "rsi",
+      "macd",
+      "momentum",
+      "mean_reversion",
+      "breakout",
+      "combined"
+    ]
+  },
+  "monte_carlo": {
+    "simulations": 2000,
+    "horizons": [
+      21,
+      63
+    ],
+    "seed": 42
+  },
+  "advanced": {
+    "train": 252,
+    "test": 63,
+    "fast_windows": [
+      10,
+      20
+    ],
+    "slow_windows": [
+      50,
+      100
+    ]
+  },
+  "factor": {
+    "source": "csv",
+    "path": "examples/demo_data/factors.csv",
+    "columns": [
+      "MKT",
+      "SMB",
+      "HML"
+    ],
+    "risk_free_column": "RF"
+  },
+  "garch": {
+    "horizon": 10,
+    "distribution": "t",
+    "o": 1
+  },
+  "machine_learning": {
+    "model": "ridge",
+    "target": "volatility",
+    "horizon": 5,
+    "train": 180,
+    "test": 60,
+    "lags": 10,
+    "search_values": [
+      0.1,
+      1,
+      10
+    ]
+  },
+  "volatility_forecast": {
+    "model": "garch",
+    "train": 180,
+    "test": 20,
+    "refit": 5
+  },
+  "validation": {
+    "blocks": 6,
+    "max_splits": 20,
+    "fast_windows": [
+      10,
+      20
+    ],
+    "slow_windows": [
+      50,
+      100
+    ]
+  },
+  "portfolio": {
+    "window": {
+      "lookback": 252
+    },
+    "objective": "min_vol"
+  }
+}

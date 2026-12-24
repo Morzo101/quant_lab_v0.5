@@ -1,0 +1,284 @@
+{
+  "version": 1,
+  "level": "research",
+  "data": {
+    "source": "yahoo",
+    "tickers": [
+      "AAPL",
+      "ORCL"
+    ],
+    "period": "6mo",
+    "start": null,
+    "end": null,
+    "path": null
+  },
+  "modules": [
+    "historical",
+    "technical",
+    "fundamental",
+    "backtest",
+    "monte_carlo",
+    "portfolio",
+    "advanced",
+    "factor",
+    "regression",
+    "garch",
+    "machine_learning",
+    "volatility_forecast",
+    "validation"
+  ],
+  "historical": {
+    "trading_days": 252,
+    "risk_free_rate": 0.0,
+    "weights": [],
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "technical": {
+    "sma": [
+      20,
+      50,
+      200
+    ],
+    "ema": [
+      12,
+      26
+    ],
+    "rsi_period": 14,
+    "rsi_low": 30,
+    "rsi_high": 70,
+    "macd_fast": 12,
+    "macd_slow": 26,
+    "macd_signal": 9,
+    "bollinger_period": 20,
+    "bollinger_std": 2.0,
+    "atr_period": 14,
+    "regime_window": 50,
+    "regime_vol_window": 20,
+    "regime_vol_threshold": 0.25,
+    "volume_window": 20,
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "fundamental": {
+    "source": "auto",
+    "assets": {},
+    "dcf": {
+      "growth": 0.05,
+      "wacc": 0.1,
+      "terminal_growth": 0.02,
+      "horizon": 5,
+      "terminal_margin": null
+    }
+  },
+  "backtest": {
+    "strategies": [
+      "buy_hold",
+      "sma",
+      "rsi",
+      "macd",
+      "momentum",
+      "mean_reversion",
+      "breakout",
+      "combined"
+    ],
+    "capital": 150.0,
+    "fee": 1.0,
+    "slippage_bps": 5.0,
+    "fast": 20,
+    "slow": 60,
+    "exposure": 1.0,
+    "stop_loss": null,
+    "take_profit": null,
+    "rsi_period": 20,
+    "rsi_low": 30,
+    "rsi_high": 70,
+    "macd_fast": 12,
+    "macd_slow": 26,
+    "macd_signal": 9,
+    "momentum_window": 20,
+    "mean_window": 20,
+    "mean_std": 2.0,
+    "momentum_threshold": 0.0,
+    "breakout_window": 20,
+    "combined_strategies": [
+      "buy_hold",
+      "sma",
+      "rsi",
+      "macd",
+      "momentum",
+      "mean_reversion",
+      "breakout"
+    ],
+    "combined_mode": "all",
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "monte_carlo": {
+    "models": [
+      "gbm",
+      "bootstrap",
+      "student_t"
+    ],
+    "simulations": 100000,
+    "horizons": [
+      21,
+      63,
+      252
+    ],
+    "seed": 50,
+    "chunk_size": 1000,
+    "confidence": 0.95,
+    "block_size": 1,
+    "student_df": 5.0,
+    "weights": [],
+    "histogram_bins": 60,
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "portfolio": {
+    "objective": "max_sharpe",
+    "min_weight": 0.0,
+    "max_weight": 1.0,
+    "frontier_points": 20,
+    "risk_free_rate": 0.0,
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "advanced": {
+    "model": "walk_forward",
+    "train": 600,
+    "test": 70,
+    "fast_windows": [
+      10,
+      20
+    ],
+    "slow_windows": [
+      50,
+      100
+    ],
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "factor": {
+    "source": "market",
+    "path": null,
+    "market_ticker": null,
+    "columns": [
+      "MKT"
+    ],
+    "risk_free_column": null,
+    "risk_free_rate": 0.0,
+    "test_fraction": 0.2,
+    "hac_lags": 5,
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "regression": {
+    "lags": 5,
+    "market_ticker": null,
+    "test_fraction": 0.2,
+    "hac_lags": 5,
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "garch": {
+    "variant": "garch",
+    "p": 1,
+    "q": 1,
+    "o": 0,
+    "distribution": "t",
+    "mean": "constant",
+    "horizon": 20,
+    "max_iterations": 1000,
+    "simulation_paths": 2000,
+    "seed": 50,
+    "tolerance": 1e-08,
+    "hold_back": null,
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "machine_learning": {
+    "model": "hist_gradient_boosting",
+    "target": "volatility",
+    "horizon": 10,
+    "lags": 20,
+    "train": 252,
+    "test": 21,
+    "validation_fraction": 0.2,
+    "search_values": [
+      2,
+      4,
+      8
+    ],
+    "trees": 200,
+    "seed": 50,
+    "min_samples_leaf": 5,
+    "learning_rate": 0.1,
+    "max_features": 1.0,
+    "l2_regularization": 0.0,
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "volatility_forecast": {
+    "model": "garch",
+    "train": 252,
+    "test": 63,
+    "refit": 21,
+    "ewma_lambda": 0.94,
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "validation": {
+    "blocks": 8,
+    "max_splits": 100,
+    "seed": 50,
+    "fast_windows": [
+      10,
+      20
+    ],
+    "slow_windows": [
+      50,
+      100
+    ],
+    "window": {
+      "start": null,
+      "end": null,
+      "lookback": null
+    }
+  },
+  "output": "results_complete"
+}

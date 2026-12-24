@@ -12,6 +12,11 @@ Laboratorio personal de análisis cuantitativo de acciones con Python. El objeti
 | `strategy_backtesting.py` | Estrategia de cruce de medias móviles SMA frente a Buy & Hold | Disponible |
 | `menu.py` | Menú interactivo para ejecutar los módulos sin memorizar comandos | Disponible |
 | `indicators.py` | Cálculo reutilizable de indicadores técnicos | Disponible |
+| `complete_analysis.py` | Coordinación modular del análisis cuantitativo completo | Disponible |
+| `quantitative_engines.py` | Motores históricos, técnicos, fundamentales, estrategias, simulación y cartera | Disponible |
+| `quantitative_config.py` | Configuración versionada y validación | Disponible |
+| `advanced_models.py` | Factores, regresión, GARCH, aprendizaje automático y validación temporal | Disponible |
+| `fundamental_data.py` | Extracción fundamental opcional de Yahoo y trazabilidad | Disponible |
 
 También incluye pruebas unitarias para los indicadores y el motor de backtesting de estrategias.
 
@@ -20,6 +25,19 @@ También incluye pruebas unitarias para los indicadores y el motor de backtestin
 - Python 3.10 o posterior.
 - Conexión a Internet para descargar datos de Yahoo Finance.
 - Git, si se desea clonar el repositorio.
+
+### Preparar o reparar el entorno
+
+Desde la carpeta del proyecto ejecuta
+
+```bash
+python3 setup_env.py
+.venv/bin/python main.py
+```
+
+El instalador crea el entorno local e instala las dependencias. Si detecta un entorno incompleto o trasladado desde otra carpeta, conserva el anterior con el nombre `.venv.backup-...`. No necesitas activar el entorno para iniciar Quant Lab.
+
+En Windows utiliza `python setup_env.py` y `.venv\Scripts\python.exe main.py`.
 
 Clona el repositorio y crea un entorno virtual propio:
 
@@ -81,25 +99,178 @@ La forma más sencilla de utilizar el proyecto:
 python main.py
 ```
 
-Este es el comando recomendado para el usuario: `main.py` abre el menú principal y permite volver a elegir una función después de cada ejecución. También se puede iniciar directamente con `python menu.py`. El menú solicita tickers, periodo, capital, comisiones y demás parámetros. Pulsar **Enter** conserva el valor predeterminado que aparece entre corchetes.
+El menú principal ofrece tres opciones. Pulsar **Enter** conserva el valor predeterminado.
 
 | Opción | Función |
 |---|---|
-| 1 | Análisis de mercado, indicadores y Monte Carlo |
-| 2 | Backtesting histórico Buy & Hold |
-| 3 | Backtesting de estrategia SMA frente a Buy & Hold |
-| 4 | Análisis fundamental — futuro |
-| 5 | Optimización de carteras — futuro |
-| 6 | Análisis cuantitativo completo / Deep Research — futuro |
+| 1 | Análisis completo con profundidad y semilla común |
+| 2 | Análisis individual de un módulo |
+| 3 | Configuración avanzada y asistente de investigación |
 | 0 | Salir |
 
 Para automatización o uso avanzado también se pueden ejecutar directamente los módulos, como se explica en las secciones siguientes.
 
-El menú ejecuta los módulos de análisis como procesos independientes con el mismo intérprete de Python con el que se ha iniciado Quant Lab. Por tanto, si el entorno `.venv` está activo, todos los módulos utilizarán sus dependencias. `main.py` es únicamente el lanzador; `menu.py` contiene la interfaz interactiva.
+El lanzador utiliza el intérprete local del proyecto cuando está disponible.
+
+## Análisis cuantitativo completo
+
+La opción 1 ejecuta los 12 módulos y estudios adicionales. Solicita activos, periodo, semilla y profundidad.
+
+| Nivel | Trabajo adicional | Tiempo objetivo |
+|---|---|---|
+| Simple | 8 estudios complementarios | Sin objetivo |
+| Medianamente simple | 32 estudios y más ventanas | Sin objetivo |
+| Detallado | Más escenarios y estudios de sensibilidad | 15 min |
+| Alto | Más búsquedas temporales y simulaciones | 42,5 min |
+| Muy alto | Mayor profundidad de modelos y simulación | 75 min |
+| Ultra | Mayor número de escenarios y estudios | 150 min |
+
+Los tiempos son objetivos orientativos de cálculo. El programa mide el tiempo transcurrido y detiene los estudios entre experimentos al alcanzar el presupuesto. La descarga queda fuera del presupuesto. Un experimento en curso puede superar el objetivo. La duración depende del histórico, los activos y el equipo. No se han medido estos tiempos en los dos equipos indicados.
+
+Los estudios se guardan en `studies.jsonl`, `studies_summary.csv` y `studies_report.html` junto al informe base. Si se interrumpe una ejecución larga, se puede continuar con
+
+```bash
+python complete_analysis.py --resume-studies RUTA_RESULTADOS --budget-minutes 180
+```
+
+El presupuesto es acumulado e incluye el análisis base. Para ampliar también el límite de estudios se puede añadir `--max-trials`. La carpeta conserva la configuración y las copias de datos necesarias.
+
+```bash
+python complete_analysis.py --profile detallado --seed 42 --tickers AAPL MSFT
+```
+
+La opción 2 permite ejecutar un módulo. La opción 3 conserva el asistente de configuración detallada. La línea de comandos también está disponible.
+
+```bash
+python complete_analysis.py --help
+python complete_analysis.py --init-config config.json
+python complete_analysis.py --config config.json --modules historical technical
+python complete_analysis.py --tickers AAPL ORCL --modules portfolio
+python complete_analysis.py --tickers AAPL --modules backtest --period 3y
+python complete_analysis.py --level research --save-config research.json
+```
+
+El nivel básico ofrece valores predeterminados y ajustes esenciales. El avanzado permite modificar los parámetros de cada módulo mediante objetos JSON o editar el archivo de configuración. Investigación añade por defecto Monte Carlo con 50.000 simulaciones, innovaciones Student t y los módulos cuantitativos avanzados. El nivel es un punto de partida configurable y los parámetros guardados conservan sus valores.
+
+### Asistente de investigación
+
+Ejecuta `python main.py`, elige la opción 3 y después el nivel Investigación. El asistente pregunta por los datos, permite seleccionar módulos por número y ofrece configurar cada bloque. Cada pregunta explica el parámetro y muestra su valor actual.
+
+- Pulsa **Enter** para conservar el valor mostrado.
+- Escribe **/default** para conservar el resto del bloque.
+- Escribe **/none** para borrar un parámetro opcional, como un stop loss.
+- Introduce varias ventanas o pesos separados por espacios, por ejemplo `10 20 50` o `0.6 0.4`.
+- En las opciones enumeradas puedes escribir el número correspondiente.
+
+Por ejemplo, al configurar GARCH puedes elegir GARCH o EGARCH y después responder a las preguntas sobre retardos, distribución y estimación. Los valores incompatibles se señalan al terminar el bloque para que puedas corregirlos.
+
+Puedes guardar la configuración al final y volver a cargarla más adelante. Si el archivo es de investigación, el menú ofrece editarlo con el mismo asistente. La opción 2 permite configurar un único módulo.
+
+### Probar sin conexión
+
+El ejemplo utiliza activos y estados financieros ficticios.
+
+```bash
+python examples/generate_demo_data.py
+python complete_analysis.py --config examples/complete_config.json
+```
+
+Cada ejecución crea una carpeta independiente en `results_complete/` con `report.html`, tablas CSV, gráficos, `config.json`, `status.json`, `data_quality.json`, `environment.json` y una copia de los precios utilizados en `data/`. `replay.json` utiliza las copias locales de precios, factores y fundamentales para repetir los cálculos sin volver a consultar Yahoo. Ejecútalo con `python complete_analysis.py --config RUTA/replay.json`. Si se mueve la carpeta, actualiza sus rutas absolutas. Las versiones utilizadas quedan registradas en `environment.json`.
+
+### Informes HTML por activo y comparaciones
+
+Abre `comparison.html` en la carpeta de resultados para navegar sin conexión.
+
+- `tickers/` contiene un informe por símbolo con los resultados de sus módulos, gráficos y enlaces a los CSV.
+- `pairs/` contiene una comparación por cada pareja de símbolos, con precios normalizados, correlación, beta, error de seguimiento y resultados disponibles de estrategias, simulaciones y fundamentales.
+- `comparison.html` reúne los informes, la matriz de correlaciones y las asignaciones de cartera disponibles. `comparison_metrics.csv` y `pair_metrics.csv` permiten reutilizar los datos.
+- `report.html` conserva el informe completo de todos los módulos. Los estudios de profundidad añaden un resumen a cada informe individual y mantienen los resultados completos en sus archivos habituales.
+
+Se recomienda comparar entre 4 y 5 acciones para facilitar la lectura. Se admiten más y se genera una página por cada pareja sin duplicar el orden. Con 5 activos se generan 10 parejas y con 10 se generan 45. Las estadísticas de cada pareja usan sus sesiones comunes sin rellenar precios ausentes. Los resúmenes individuales pueden cubrir fechas distintas.
+
+### Módulos y parámetros
+
+| Módulo | Contenido y ajustes |
+|---|---|
+| `historical` | Retorno acumulado y anualizado, volatilidad, Sharpe, asimetría, curtosis de exceso, drawdown, recuperación, distribución y correlación. Ajustes de anualización, tasa libre de riesgo y pesos de cartera. |
+| `technical` | SMA, EMA, RSI, MACD, Bollinger, ATR, volumen y régimen según tendencia y volatilidad. Ventanas, umbrales y multiplicadores configurables. |
+| `fundamental` | PER, PEG, P/B, EV/EBITDA, ROE, ROIC, márgenes, crecimiento, deuda, liquidez, dividendos, flujo libre y DCF. Fuente manual o Yahoo, con fichas manuales prioritarias. |
+| `backtest` | Buy & Hold, SMA, RSI, MACD, momentum, reversión a la media, ruptura y combinación SMA/MACD. Capital, exposición inicial, stop loss, toma de beneficios, comisión fija, deslizamiento en puntos básicos y ventanas configurables. |
+| `monte_carlo` | GBM, bootstrap circular por bloques y retornos logarítmicos Student t. Simulación conjunta de activos y cartera, horizontes en sesiones, semilla, confianza, bloques y pesos. |
+| `portfolio` | Markowitz con mínima volatilidad o máximo Sharpe, frontera eficiente, pesos, correlaciones y comparación equiponderada. Límites de pesos, objetivo y tasa libre de riesgo configurables. |
+| `advanced` | Walk-forward de ventanas SMA. Selecciona por Sharpe en entrenamiento y evalúa cada tramo posterior fuera de muestra. Permite configurar ventanas de entrenamiento, prueba y búsqueda. |
+| `factor` | Regresión multifactorial con intercepto, errores HAC y evaluación cronológica. Usa un índice de mercado o factores diarios externos. |
+| `regression` | OLS con retardos propios y, opcionalmente, de un activo de referencia. Incluye coeficientes HAC y errores fuera de muestra. |
+| `garch` | GARCH, GJR-GARCH y EGARCH con órdenes y distribución configurables. Estimación, parámetros y pronóstico de volatilidad. |
+| `machine_learning` | Ridge, Random Forest y HistGradientBoosting para retornos o volatilidad futura. Búsqueda temporal de parámetros y predicciones walk-forward. |
+| `volatility_forecast` | Validación fuera de muestra de GARCH, EWMA o segundo momento histórico mediante QLIKE y error cuadrático. |
+| `validation` | CSCV y probabilidad de sobreajuste (PBO) para una cuadrícula de estrategias SMA. Exporta las particiones y los retornos de candidatos. |
+
+Los módulos pueden ejecutarse individualmente, por ejemplo
+
+```bash
+python complete_analysis.py --tickers AAPL MSFT --modules garch volatility_forecast
+python complete_analysis.py --config examples/research_config.json
+```
+
+Para el segundo comando, genera primero los datos sintéticos con `python examples/generate_demo_data.py`. El ejemplo ejecuta todos los módulos con factores ficticios.
+
+### Configuración de investigación
+
+Cada módulo temporal admite `window` con `start`, `end` inclusivos y `lookback` en sesiones. La ventana se aplica sobre los precios ya descargados. Para ampliar el histórico disponible, ajusta también `data`. Los módulos de cartera y Monte Carlo utilizan sesiones comunes. Cada bloque conserva sus parámetros independientes.
+
+```json
+{
+  "modules": ["factor", "garch", "machine_learning", "validation"],
+  "data": {"tickers": ["AAPL", "MSFT"], "period": "5y"},
+  "factor": {"source": "csv", "path": "factores.csv", "columns": ["MKT", "SMB", "HML"], "risk_free_column": "RF"},
+  "garch": {"variant": "egarch", "p": 1, "o": 1, "q": 1, "distribution": "t", "seed": 42},
+  "machine_learning": {"model": "random_forest", "search_values": [3, 6, 10], "target": "volatility", "horizon": 5},
+  "validation": {"blocks": 8, "max_splits": 100}
+}
+```
+
+El CSV factorial requiere `Date` y retornos diarios decimales. Los factores deben estar expresados en exceso de la tasa libre de riesgo cuando corresponda. Si no se indica `risk_free_column`, se utiliza `risk_free_rate` anual dividido por las sesiones anuales. La fuente `market` utiliza un ticker de referencia como factor MKT. En la regresión factorial, la prueba usa factores contemporáneos observados y mide ajuste condicional, sin constituir una predicción negociable.
+
+En GARCH, `o` controla el componente asimétrico. EGARCH multipaso utiliza simulaciones con `simulation_paths` y `seed`. En aprendizaje automático, `search_values` representa alpha para Ridge, profundidad máxima para Random Forest y número máximo de hojas para HistGradientBoosting. `train` y `test` cuentan observaciones supervisadas. Las etiquetas que terminan después de la fecha de decisión se excluyen del entrenamiento. La selección de parámetros usa una partición temporal interna purgada. Las predicciones de volatilidad corresponden a la raíz del promedio de retornos cuadrados futuros anualizado. Los horizontes solapados generan errores correlacionados.
+
+CSCV evalúa combinaciones de bloques de retornos de estrategias ya simuladas. PBO mide la frecuencia con que el ganador de entrenamiento queda en la mitad inferior fuera de muestra. Las particiones CSCV pueden mezclar fechas pasadas y futuras y sirven como diagnóstico de selección. Para una evaluación causal utiliza también `advanced` o `machine_learning` con walk-forward.
+
+### Datos y configuración
+
+Los precios se descargan ajustados de Yahoo Finance. También se acepta `--csv archivo.csv` con columnas `Date,AAA,BBB`, o `--csv directorio` con un archivo `AAA.csv` por activo y columnas `Date,Close` y opcionalmente `Open,High,Low,Volume`. Los precios locales deben estar ajustados de forma coherente. ATR requiere High y Low; el análisis de volumen requiere Volume. Las fechas comunes se usan para correlaciones, simulación conjunta y optimización, sin rellenar precios ausentes. Para fechas personalizadas se usan `--start YYYY-MM-DD --end YYYY-MM-DD`, con fecha final inclusiva. Los archivos y las rutas relativas se resuelven desde el directorio de trabajo.
+
+Los archivos JSON pueden ser parciales. `--init-config` genera todos los parámetros disponibles. Por ejemplo
+
+```json
+{
+  "data": {"tickers": ["AAPL", "ORCL"], "period": "5y"},
+  "modules": ["monte_carlo"],
+  "monte_carlo": {
+    "models": ["gbm", "bootstrap"], "simulations": 20000,
+    "horizons": [21, 63, 252], "seed": 42, "confidence": 0.95,
+    "weights": [0.6, 0.4]
+  }
+}
+```
+
+Los pesos de `historical` y `monte_carlo` son independientes, siguen el orden de los tickers y suman uno. Una lista vacía utiliza pesos iguales. Los retornos y tasas se expresan como fracciones decimales. VaR y CVaR se expresan como pérdidas con signo, por lo que pueden ser negativos cuando incluso la cola presenta ganancias.
+
+La fuente fundamental `auto` consulta Yahoo si los precios son de Yahoo y faltan fichas manuales. Con `manual` o `yahoo` se elige explícitamente la fuente. Las fichas se introducen en `fundamental.assets`, con una entrada por ticker. El ejemplo incluido muestra los campos disponibles. `eps_growth` es una tasa decimal y PEG divide el PER por el crecimiento expresado en porcentaje. Para el DCF se requieren flujo libre para la empresa (`free_cash_flow`), deuda neta (`net_debt`) y número de acciones (`shares`). WACC debe superar el crecimiento terminal. `terminal_margin` permite calcular el flujo terminal a partir de ingresos proyectados. El precio se toma de la ficha o del último cierre disponible en análisis mixtos. El análisis fundamental aislado funciona sin conexión si se proporcionan los datos. Las fichas deben compartir moneda, escala y fecha de referencia. Yahoo proporciona estados actuales, con fechas registradas en `fundamental_fuentes.csv`. Si las monedas no coinciden se omiten los ratios cruzados. El ROIC usa una aproximación del capital invertido. Cuando existen partidas compatibles, el FCFF se estima con NOPAT, depreciación, capex y variación del capital circulante. El flujo libre reportado se conserva por separado. Revisa la clasificación de las partidas antes de utilizar el DCF. Los datos actuales de Yahoo no sirven como fundamentales históricos disponibles en cada fecha.
+
+### Supuestos y validación
+
+El backtest opera largo/efectivo con acciones fraccionarias. Las señales se ejecutan al cierre de la sesión siguiente y las posiciones se liquidan al final. Buy & Hold entra al primer cierre. Las comisiones son importes fijos en la moneda de los precios y el deslizamiento se aplica a cada operación. Los límites opcionales de pérdida y beneficio se evalúan al cierre y la salida se ejecuta al cierre siguiente. Tras activarse un límite, la estrategia espera a que la señal vuelva a cero antes de entrar de nuevo. La exposición se fija al abrir cada posición. La referencia Buy & Hold se calcula sobre el mismo intervalo de cada estrategia con exposición completa y sin esos límites. Los tramos walk-forward reinician el capital y pagan costes al abrir y cerrar.
+
+La cartera histórica y la simulada mantienen los pesos iniciales mediante compra y mantenimiento. Markowitz utiliza retornos aritméticos y covarianza histórica anualizados, sin posiciones cortas. La optimización numérica puede fallar y el informe conserva el estado de cada punto de frontera. No se realiza conversión de divisas. Es necesario usar activos en una moneda común para combinar sus precios y rendimientos de forma interpretable.
+
+El régimen es una clasificación por media móvil y umbral de volatilidad. Las simulaciones dependen del histórico y no garantizan resultados futuros. Las bandas de Monte Carlo son intervalos percentiles de resultados simulados. Las fichas fundamentales manuales no incorporan automáticamente datos históricos ni fechas de publicación. Para investigación histórica deben verificarse sus fechas y evitar información futura.
+
+Las pruebas se ejecutan con `python -m unittest discover -v` y no requieren conexión a Internet.
 
 ## 1. Análisis de mercado: `market_analysis.py`
 
-El análisis de mercado se puede ejecutar desde la opción 1 del menú o directamente desde la terminal.
+El análisis de mercado anterior se puede ejecutar directamente desde la terminal.
 
 Ejemplos:
 
@@ -246,7 +417,7 @@ Salidas en `results_strategy/`:
 
 Las métricas incluyen capital final, rentabilidad neta y anualizada, volatilidad anualizada, Sharpe con tasa libre de riesgo cero, maximum drawdown, tiempo en mercado, operaciones completas, número de transacciones y comisiones totales.
 
-**Limitaciones de esta primera versión:** utiliza cierres diarios ajustados como aproximación; no modela ejecución intradía, bid-ask spread, slippage, impuestos ni restricciones de liquidez. Las comisiones son fijas y se descuentan del capital. No hay validación walk-forward ni optimización de parámetros todavía. Probar muchos pares de medias y elegir el mejor usando todo el histórico puede producir sobreajuste.
+**Limitaciones de esta primera versión:** utiliza cierres diarios ajustados como aproximación; no modela ejecución intradía, bid-ask spread, slippage, impuestos ni restricciones de liquidez. Las comisiones son fijas y se descuentan del capital. El análisis completo incorpora validación walk-forward y búsqueda de parámetros. Probar muchos pares de medias y elegir el mejor usando todo el histórico puede producir sobreajuste.
 
 ## Pruebas y comprobaciones
 
@@ -277,15 +448,12 @@ Si un directorio de resultados ya está versionado, añadirlo a `.gitignore` no 
 
 ## Hoja de ruta
 
-1. Ampliar el backtesting con estrategias RSI y MACD, benchmark, métricas de rotación y costes más realistas.
-2. Incorporar validación temporal *in-sample/out-of-sample* y *walk-forward* para reducir sobreajuste.
-3. Añadir análisis fundamental: estados financieros, ratios, crecimiento, márgenes y valoración, con fuentes y fechas trazables.
-4. Desarrollar optimización de carteras: frontera eficiente, límites por activo, volatilidad, drawdown y costes.
-5. Añadir factores, modelos de volatilidad, regímenes de mercado, stress testing y experimentos reproducibles.
-6. Construir el modo **Deep Research** que coordine todos los módulos y genere un informe exhaustivo. Será intensivo en cálculo cuando sea necesario, pero priorizará la calidad de datos y la validación metodológica antes que el consumo de recursos.
+1. Ampliar las fuentes fundamentales con datos históricos disponibles en cada fecha.
+2. Incorporar costes de cartera y escenarios de estrés.
+3. Ampliar las pruebas de robustez y los modelos de investigación.
 
 ## Limitaciones generales
 
-Yahoo Finance puede modificar, retrasar o retirar datos; los símbolos, ajustes corporativos y calendarios deben verificarse. Las simulaciones dependen de la muestra histórica y no capturan necesariamente noticias, cambios estructurales ni eventos extremos. No se incluyen impuestos, spread ni slippage en los módulos actuales. Un resultado histórico favorable no garantiza resultados futuros.
+Yahoo Finance puede modificar, retrasar o retirar datos. Deben verificarse los símbolos, ajustes corporativos y calendarios. Las simulaciones no capturan necesariamente cambios estructurales ni eventos extremos. No se modelan impuestos ni liquidez de mercado. Los scripts anteriores al análisis completo tienen sus propios supuestos de costes.
 
 Antes de considerar una inversión hay que estudiar también la empresa, sus estados financieros, valoración, competidores, sector, riesgos y horizonte temporal. Quant Lab es una herramienta educativa y no asesoramiento financiero.
